@@ -282,13 +282,16 @@ def main() -> None:
     a = ap.parse_args()
     if a.project:
         T.open_project(a.project)
-    import socket
-    s = socket.socket()
-    s.bind(("127.0.0.1", a.port))
-    port = s.getsockname()[1]
-    s.close()
-    print(json.dumps({"event": "ready", "port": port, "token": a.token}), flush=True)
-    uvicorn.run(create_app(a.token), host="127.0.0.1", port=port, log_level="warning")
+
+    class EditorServer(uvicorn.Server):
+        async def startup(self, sockets=None):
+            await super().startup(sockets)
+            if self.started:
+                port = self.servers[0].sockets[0].getsockname()[1]
+                print(json.dumps({"event": "ready", "port": port, "token": a.token}), flush=True)
+
+    config = uvicorn.Config(create_app(a.token), host="127.0.0.1", port=a.port, log_level="warning", workers=1)
+    EditorServer(config).run()
 
 
 if __name__ == "__main__":

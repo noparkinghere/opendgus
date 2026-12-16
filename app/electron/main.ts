@@ -205,22 +205,25 @@ async function smokeCapture(reason: string) {
 
 // ------------------------------------------------------------------ IPC
 
-function registerIpc() {
-  ipcMain.handle("config:get", () => ({
-    port: backendInfo?.port ?? null,
-    token: backendInfo?.token ?? null,
-    backendError,
-    initialProject: cli.project ?? null,
-    smoke: !!cli.smokeOut,
-    select: cli.select ? cli.select.split(",").filter(Boolean) : [],
-    lang: cli.lang ?? null,
-    smokeAiDemo: cli.smokeOut && cli.smokeAiDemo !== undefined ? cli.smokeAiDemo : null,
-    smokeRun: cli.smokeOut && cli.smokeRun !== undefined ? cli.smokeRun : null,
-    smokeDialog: cli.smokeOut ? cli.smokeDialog ?? null : null,
-    version: app.getVersion(),
-    platform: process.platform,
-    mcp,
-  }));
+function registerIpc(backendReady: Promise<void>) {
+  ipcMain.handle("config:get", async () => {
+    await backendReady;
+    return {
+      port: backendInfo?.port ?? null,
+      token: backendInfo?.token ?? null,
+      backendError,
+      initialProject: cli.project ?? null,
+      smoke: !!cli.smokeOut,
+      select: cli.select ? cli.select.split(",").filter(Boolean) : [],
+      lang: cli.lang ?? null,
+      smokeAiDemo: cli.smokeOut && cli.smokeAiDemo !== undefined ? cli.smokeAiDemo : null,
+      smokeRun: cli.smokeOut && cli.smokeRun !== undefined ? cli.smokeRun : null,
+      smokeDialog: cli.smokeOut ? cli.smokeDialog ?? null : null,
+      version: app.getVersion(),
+      platform: process.platform,
+      mcp,
+    };
+  });
   ipcMain.handle("dialog:openFolder", async (_e, opts: { title?: string; create?: boolean } = {}) => {
     const props: Electron.OpenDialogOptions["properties"] = ["openDirectory"];
     if (opts.create) props.push("createDirectory", "promptToCreate");
@@ -319,9 +322,7 @@ if (!cli.smokeOut && !app.requestSingleInstanceLock()) {
     }
   });
 
-  app.whenReady().then(async () => {
-    Menu.setApplicationMenu(null);
-    registerIpc();
+  async function startBackend() {
     const root = findBackendRoot(app.getAppPath(), process.resourcesPath);
     // Packaged: the PyInstaller sidecar in resources/backend (no Python needed). Dev: Python from the repo .venv.
     const sidecar = app.isPackaged ? findBundledBackend(process.resourcesPath) : null;
@@ -329,11 +330,17 @@ if (!cli.smokeOut && !app.requestSingleInstanceLock()) {
     mcp = mcpCommand(root, sidecar);
     try {
       backendInfo = await backend.start(serverLaunch(root, sidecar, cli.project));
+      exposeBackendHeaders(backendInfo);
     } catch (e) {
+      backend.stop();
       backendError = String((e as Error).message || e);
       console.error(backendError);
     }
-    if (backendInfo) exposeBackendHeaders(backendInfo);
+  }
+
+  app.whenReady().then(() => {
+    Menu.setApplicationMenu(null);
+    registerIpc(startBackend());
     createWindow();
     if (cli.smokeOut) setTimeout(() => void smokeCapture("timeout"), 45000);
   });

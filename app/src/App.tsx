@@ -1,9 +1,21 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Editor } from "./components/Editor";
 import { Icon } from "./components/Icons";
 import { Welcome } from "./components/Welcome";
 import { useStore } from "./store";
+
+const Editor = lazy(() => import("./components/Editor").then(({ Editor }) => ({ default: Editor })));
+
+function Starting() {
+  const { t } = useTranslation();
+  return (
+    <div className="splash">
+      <div className="brand-mark big"><Icon name="logo" size={34} /></div>
+      <div className="spinner" />
+      <p className="muted">{t("app.starting")}</p>
+    </div>
+  );
+}
 
 function Toasts() {
   const toasts = useStore((s) => s.toasts);
@@ -21,8 +33,11 @@ export function App() {
   const booting = useStore((s) => s.booting);
   const backendError = useStore((s) => s.backendError);
   const project = useStore((s) => s.project);
+  const bootStarted = useRef(false);
 
   useEffect(() => {
+    if (bootStarted.current) return;
+    bootStarted.current = true;
     void useStore.getState().boot();
   }, []);
 
@@ -30,14 +45,7 @@ export function App() {
     document.title = project ? `${project.name} — OpenDGUS` : "OpenDGUS";
   }, [project?.name]);
 
-  if (booting)
-    return (
-      <div className="splash">
-        <div className="brand-mark big"><Icon name="logo" size={34} /></div>
-        <div className="spinner" />
-        <p className="muted">{t("app.starting")}</p>
-      </div>
-    );
+  if (booting) return <Starting />;
   if (backendError && !project)
     return (
       <div className="splash">
@@ -49,7 +57,7 @@ export function App() {
     );
   return (
     <>
-      {project ? <Editor /> : <Welcome />}
+      {project ? <Suspense fallback={<Starting />}><Editor /></Suspense> : <Welcome />}
       <Toasts />
     </>
   );

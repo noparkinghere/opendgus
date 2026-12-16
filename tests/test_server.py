@@ -1,3 +1,10 @@
+import json
+import socket
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from urllib.request import urlopen
+
 from fastapi.testclient import TestClient
 
 from opendgus.server import create_app
@@ -14,6 +21,31 @@ def test_auth_required():
     c = TestClient(create_app(TOK))
     assert c.get("/api/health").status_code == 200
     assert c.get("/api/tools").status_code == 401
+
+
+def test_ready_reports_the_listening_port():
+    with ThreadPoolExecutor() as executor, subprocess.Popen(
+        [sys.executable, "-m", "opendgus.server"], stdout=subprocess.PIPE, text=True,
+    ) as server:
+        try:
+            ready = json.loads(executor.submit(server.stdout.readline).result(timeout=15))
+            assert ready["event"] == "ready"
+            with urlopen(f"http://127.0.0.1:{ready['port']}/api/health", timeout=5) as response:
+                assert json.load(response)["ok"]
+        finally:
+            server.terminate()
+
+
+def test_busy_port_does_not_report_ready():
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        result = subprocess.run(
+            [sys.executable, "-m", "opendgus.server", "--port", str(listener.getsockname()[1])],
+            capture_output=True, text=True, timeout=10,
+        )
+    assert result.returncode != 0
+    assert '"event": "ready"' not in result.stdout
 
 
 def test_tools_and_editing_flow(tmp_path):

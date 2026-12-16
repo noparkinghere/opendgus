@@ -64,6 +64,7 @@
     ],
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
     "win": {
+      "electronLanguages": ["en-US", "ro", "zh-CN"],
       "target": [
         {
           "target": "nsis",
@@ -85,12 +86,14 @@
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
+      "differentialPackage": false,
       "license": "../LICENSE",
       "artifactName": "${productName}-Setup-${version}-${arch}.${ext}",
       "shortcutName": "OpenDGUS",
       "deleteAppDataOnUninstall": false
     },
     "portable": {
+      "useZip": true,
       "artifactName": "${productName}-${version}-portable-${arch}.${ext}"
     },
     "mac": {
