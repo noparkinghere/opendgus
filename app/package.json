@@ -73,6 +73,12 @@
           ]
         },
         {
+          "target": "nsis-web",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
           "target": "portable",
           "arch": [
             "x64"
@@ -91,6 +97,12 @@
       "artifactName": "${productName}-Setup-${version}-${arch}.${ext}",
       "shortcutName": "OpenDGUS",
       "deleteAppDataOnUninstall": false
+    },
+    "nsisWeb": {
+      "appPackageUrl": "opendgus-offline:",
+      "include": "../packaging/offline-installer.nsh",
+      "installerLanguages": ["en_US", "zh_CN"],
+      "artifactName": "${productName}-Fast-Setup-${version}-${arch}.${ext}"
     },
     "portable": {
       "useZip": true,

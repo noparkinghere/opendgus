@@ -157,6 +157,9 @@ installers, and writes them with checksums and release notes to `release\v1.2.3\
 version and create the GitHub release. Pushing the tag also starts the release workflow, which adds the macOS and
 Linux builds.
 
+The Windows `Fast-Setup` ZIP contains a small installer and its offline application archive.
+Extract both files into the same folder, then open the setup executable. Setup checks the archive when you start the installation.
+
 ```
 src/opendgus/   formats (all 47 controls, ICL, fonts, CFG) · model · compiler · widgets · render · emulator
                 device (UART) · tools (shared by MCP, AI and editor) · ai · mcp_server · server · templates

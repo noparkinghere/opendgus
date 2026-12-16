@@ -161,11 +161,20 @@ Step "Collecting files"
 $out = Join-Path $Root "release\$Tag"
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 New-Item -ItemType Directory -Force $out | Out-Null
-$files = Get-ChildItem (Join-Path $App "release") -File | Where-Object { $_.Extension -eq ".exe" }
+$appRelease = Join-Path $App "release"
+$files = Get-ChildItem $appRelease -File | Where-Object { $_.Extension -eq ".exe" -and $_.Name -notlike "*-Fast-Setup-*" }
 if (-not ($files | Where-Object { $_.Name -like "*Setup*.exe" })) { Fail "no installer found in app\release" }
 $files | Copy-Item -Destination $out
 
-$sums = Get-ChildItem $out -File -Filter *.exe | ForEach-Object {
+$fastSetup = Join-Path $appRelease "nsis-web\OpenDGUS-Fast-Setup-$Version-x64.exe"
+$fastPayload = Join-Path $appRelease "nsis-web\opendgus-editor-$Version-x64.nsis.7z"
+if (-not (Test-Path -LiteralPath $fastSetup -PathType Leaf) -or -not (Test-Path -LiteralPath $fastPayload -PathType Leaf)) {
+  Fail "fast installer or its application archive missing"
+}
+Compress-Archive -LiteralPath $fastSetup, $fastPayload `
+  -DestinationPath (Join-Path $out "OpenDGUS-Fast-Setup-$Version-x64.zip") -CompressionLevel NoCompression
+
+$sums = Get-ChildItem $out -File | Where-Object { $_.Extension -in ".exe", ".zip" } | ForEach-Object {
   "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
 }
 [IO.File]::WriteAllText((Join-Path $out "SHA256SUMS.txt"), (($sums -join "`n") + "`n"), $Utf8)
@@ -181,6 +190,7 @@ $changes = if ($prev) { "### Changes since $prev" } else { "### Changes" }
 $lines = @(
   "## OpenDGUS $Version", "",
   "### Downloads",
+  "- **OpenDGUS-Fast-Setup-$Version-x64.zip**: quick-start offline installer. Extract both files into the same folder and open the setup exe.",
   "- **OpenDGUS-Setup-$Version-x64.exe**: Windows installer",
   "- **OpenDGUS-$Version-portable-x64.exe**: Windows portable, no install needed",
   "- macOS (.dmg) and Linux (.AppImage) are added by the release workflow", "",
