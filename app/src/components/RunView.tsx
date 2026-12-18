@@ -2,6 +2,7 @@
 // hold_ms), the side table shows the variables and lets you write them as the MCU would.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { bridge } from "../lib/api";
 import { Change, fitSize, holdMs, parseCaption, parseTapScript, parseVarValue, toDevice } from "../lib/emulator";
 import type { Project } from "../lib/types";
 import { useStore } from "../store";
@@ -45,6 +46,7 @@ export function RunView() {
   const [error, setError] = useState<string | null>(null);
   const [image, setImage] = useState<string | null>(null);
   const [page, setPage] = useState<number | null>(null);
+  const [brightness, setBrightness] = useState<number | null>(null);
   const [vars, setVars] = useState<Record<string, unknown>>({});
   const [log, setLog] = useState<LogEntry[]>([]);
   const [busy, setBusy] = useState(false);
@@ -82,13 +84,49 @@ export function RunView() {
   };
 
   const refreshState = async () => {
-    const st = await runTool<{ page: number; variables: Record<string, unknown> }>("emulator_state");
+    const st = await runTool<{ page: number; variables: Record<string, unknown>; backlight: number; dimmed: boolean }>("emulator_state");
     if (!alive.current) return;
     setVars(st.variables ?? {});
+    if (!st.dimmed) setBrightness(st.backlight);
     if (typeof st.page === "number") setPage(st.page);
   };
 
   const show = (shot: Shot) => setImage(`data:image/png;base64,${shot.image}`);
+
+  // Coalesce UART writes while a frame is being rendered. Keep touches in the same queue.
+  useEffect(() => {
+    if (status !== "ready") return;
+    const channel = new BroadcastChannel(`stm32-${api.port}`);
+    let active = true;
+    let pending = false;
+    let rendering = false;
+    const refresh = () => {
+      pending = true;
+      if (rendering) return;
+      rendering = true;
+      void enqueue(async () => {
+        if (!active) return;
+        pending = false;
+        try {
+          const shot = await runTool<Shot>("emulator_wait", { ms: 0, scale: 1 });
+          if (!active) return;
+          show(shot);
+          await refreshState();
+        } catch (e) {
+          if (active) addLog(runError(e), undefined, undefined, true);
+        } finally {
+          rendering = false;
+          if (pending && active) refresh();
+        }
+      });
+    };
+    channel.onmessage = refresh;
+    return () => {
+      active = false;
+      channel.close();
+      bridge.stm32Window(false);
+    };
+  }, [status, api]);
 
   const sb = project.display.standby;
   const ss = project.screensaver;
@@ -96,7 +134,7 @@ export function RunView() {
   const onSaver = saverReady && page === ss!.page;
   const dimmed = !!sb?.enabled && idleS >= sb.timeout_s;
   const backlight = onSaver && ss!.brightness !== null ? Math.min(ss!.brightness, dimmed ? sb!.level : 100)
-    : dimmed ? sb!.level : project.display.backlight ?? 100;
+    : dimmed ? sb!.level : brightness ?? project.display.backlight ?? 100;
 
   const goPage = (n: number, text: string) => enqueue(async () => {
     if (!alive.current) return;
@@ -168,6 +206,7 @@ export function RunView() {
 
   const start = () => {
     setStatus("starting");
+    setBrightness(null);
     setError(null);
     setPress(null);
     return enqueue(async () => {
@@ -336,6 +375,8 @@ export function RunView() {
         </div>
       </div>
       <aside className="run-side">
+        <button className="btn primary" style={{ margin: "12px 12px 0" }} disabled={status !== "ready"}
+          onClick={() => bridge.stm32Window(true)}><Icon name="chip" size={16} /> {t("stm32.title")}</button>
         <div className="section-head">{t("run.variables")}<span className="muted">{numericVars.length}</span></div>
         <p className="muted small run-note">{t("run.varHint")}</p>
         <div className="run-vars">

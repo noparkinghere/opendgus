@@ -76,6 +76,12 @@ page, looks at the result and corrects itself. Every change can be undone with `
 Press **Run** to try the UI: tap buttons, drag sliders, change variables the way your MCU would, and read the log
 of frames the display would send on its UART.
 
+Open **Run → STM32 serial simulator** for an independent controller window. The included STM32F103C8
+demo firmware exchanges DGUS frames with the running display over a virtual UART. Select a variable,
+write a value, read it back, or tap an upload-enabled control to drive the simulated PC13 LED.
+Disconnect to switch to a linked pair of system serial ports or to connect an external MCU to the
+emulated display. See the [serial simulator guide](docs/reference/stm32.md) for modes, limits and tests.
+
 ## Getting started
 
 1. **[Download](https://github.com/edward1987/opendgus/releases/latest)** the installer for your OS

@@ -1,0 +1,169 @@
+"""Run the compiled controller firmware, display UART and desktop transport together."""
+import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from opendgus.data.controllers.python.opendgus import frame, words
+from opendgus.emulator import Device
+from opendgus.emulator.link import Link
+from opendgus.emulator.stm32 import STM32, USART1
+from opendgus.emulator.uart import DisplayUART, VirtualWire
+from opendgus.model import Variable
+from opendgus.server import create_app
+from opendgus.templates import home_control
+from opendgus.tools import core as T
+
+
+@pytest.mark.parametrize("crc", [False, True])
+def test_cortex_m3_firmware_round_trip(tmp_path, crc):
+    dev = Device(tmp_path)
+    if crc:
+        dev.cfg_flags |= 0x80
+    uart = DisplayUART(dev)
+    board = STM32(115200, crc)
+    assert board.registers[USART1 + 8] == 625 and board.registers[USART1 + 12] == 0x200c
+    assert not board.state()["led"]
+    write = board.service(0x82, 0x5000, 0x81234567, 2)
+    read = board.service(0x83, 0x5000, count=2)
+    assert write == frame(0x82, words(0x5000, 0x8123, 0x4567), crc)
+    assert read == frame(0x83, words(0x5000) + b"\x02", crc)
+    assert not list(uart.feed(b"noise\x5a"))
+    events = list(uart.feed(write[1:] + read))
+    assert [event[2] for event in events] == [True, False]
+    ack, reply = [event[1] for event in events]
+    assert ack == frame(0x82, b"OK", crc)
+    assert reply == frame(0x83, words(0x5000) + b"\x02" + words(0x8123, 0x4567), crc)
+    for byte in ack + reply:
+        board.service(rx=bytes([byte]))
+    assert board.state() == dict(ack=1, received=1, vp=0x5000, value=0x81234567, led=True)
+    dev._upload(None, 0x5000, words=[0])
+    board.service(rx=next(uart.uploads()))
+    assert board.state()["received"] == 2 and not board.state()["led"]
+    assert not list(uart.uploads())
+    dev.auto_upload = False
+    dev._upload(None, 0x5000)
+    assert not list(uart.uploads())
+
+
+def test_uart_rejects_corruption_overflow_and_partial_writes(tmp_path):
+    dev = Device(tmp_path)
+    dev.cfg_flags |= 0x80
+    uart = DisplayUART(dev)
+    corrupt = bytearray(frame(0x82, words(0x5000, 55), True))
+    corrupt[-1] ^= 1
+    bad = [corrupt, frame(0x82, words(0xffff, 1, 2), True), frame(0x82, words(0x5000) + b"X", True),
+           frame(0x83, words(0x5000) + b"\x00", True), frame(0x83, words(0x5000) + b"\x7d", True)]
+    assert not list(uart.feed(b"".join(bad)))
+    assert uart.errors == len(bad)
+    assert dev.word(0x5000) == dev.word(0xffff) == 0
+    board = STM32(9600, True)
+    board.service(rx=bytes.fromhex("5a a5 08 83 50 00 01 00 01 00 00"))
+    assert not board.state()["received"]
+    assert list(uart.feed(board.service(0x82, 0x84, 0x5a010003, 2)))
+    assert dev.page == 3
+
+
+def test_virtual_wire_paces_8n1(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr("opendgus.emulator.uart.monotonic", lambda: clock[0])
+    wire = VirtualWire(10000)
+    wire.write(b"abc")
+    assert wire.read() == b""
+    clock[0] = 0.0011
+    assert wire.read() == b"a"
+    wire.write(b"d")
+    clock[0] = 0.005
+    assert wire.read() == b"bcd"
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    monkeypatch.setattr(T.SESSION, "folder", tmp_path)
+    monkeypatch.setattr(T, "_EMU", {})
+    p = home_control.build(800, 480)
+    p.variables.extend([Variable(name="counter", type="int32"), Variable(name="unsigned", type="uint16")])
+    p.display.uart_crc = True
+    p.save(tmp_path)
+    T.emulator_start()
+    return p
+
+
+def test_desktop_session_auth_touch_and_write(project):
+    with TestClient(create_app("test")) as client:
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect("/ws/stm32?token=wrong"):
+                pass
+        with client.websocket_connect("/ws/stm32?token=test") as ws:
+            ws.send_json({"mode": "virtual"})
+            ready = ws.receive_json()
+            assert ready["crc"] and ready["baud"] == 115200
+            vps = {v["name"]: v["vp"] for v in ready["variables"]}
+            with client.websocket_connect("/ws/stm32?token=test") as other:
+                assert other.receive()["code"] == 4409
+            touch = next(c for c in project.pages[0].controls if c.var == "dev1")
+            T.emulator_tap(touch.x + 10, touch.y + 10)
+            assert ws.receive_json()["frames"][0][0] == "UP"
+            assert ws.receive_json()["board"]["led"]
+            ws.send_json(dict(cmd=0x82, vp=vps["counter"], value=-123456, count=2))
+            assert ws.receive_json()["frames"][0][0] == "TX"
+            assert ws.receive_json()["dirty"]
+            assert ws.receive_json()["board"]["ack"] == 1
+            assert T.emulator_state()["variables"]["counter"] == -123456
+            T.emulator_set_variable("unsigned", 65535)
+            assert T.emulator_state()["variables"]["unsigned"] == 65535
+        with client.websocket_connect("/ws/stm32?token=test") as ws:
+            ws.send_json({"mode": "virtual"})
+            assert ws.receive_json()["type"] == "ready"
+            ws.send_json(dict(cmd=0x82, vp=65535, count=2))
+            assert ws.receive_json()["type"] == "error"
+
+
+def test_system_ports_and_external_board(project, monkeypatch):
+    import serial
+
+    class Port:
+        def __init__(self, name, baud, **kw):
+            assert baud == 115200 and kw["timeout"] == 0
+            self.name = name
+            self.closed = False
+            ports[name] = self
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.closed = True
+
+        def write(self, data):
+            buffers["B" if self.name == "A" else "A"].extend(data)
+
+        def read(self, size):
+            buf = buffers[self.name]
+            data = bytes(buf[:size])
+            del buf[:size]
+            return data
+
+    ports = {}
+    buffers = {"A": bytearray(), "B": bytearray()}
+    monkeypatch.setattr(T, "list_serial_ports", lambda: [{"port": p} for p in buffers])
+    monkeypatch.setattr(serial, "Serial", Port)
+    link = Link()
+    with pytest.raises(ValueError):
+        link.connect("pair", "A", "A")
+    with link.ports:
+        link.connect("pair", "A", "B")
+        event = link.step(dict(cmd=0x82, vp=0x5000, value=44))
+        assert event["board"]["ack"] == 1 and event["dirty"]
+        assert link.step(dict(cmd=0x83, vp=0x5000))["board"]["value"] == 44
+    assert all(p.closed for p in ports.values())
+    link = Link()
+    with link.ports:
+        link.connect("external", "A")
+        assert link.board is None
+        buffers["A"].extend(frame(0x82, words(0x5000, 22), True))
+        assert link.step()["dirty"]
+        assert buffers["B"] == frame(0x82, b"OK", True)
+        T.emulator_start()
+        with pytest.raises(T.ToolError):
+            link.step()
+    assert ports["A"].closed

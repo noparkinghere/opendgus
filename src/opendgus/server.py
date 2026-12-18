@@ -16,6 +16,7 @@ API
   POST /api/ai/models                     {"provider","api_key","base_url"} -> live model list (+ prices if reported)
   GET  /api/preview/{page}.png?scale=&pressed=id1,id2   fast page render (initial state)
   WS   /ws                                {"type": "project_changed"} when project.json changes on disk
+  WS   /ws/stm32                          Run-mode UART session
 """
 from __future__ import annotations
 
@@ -137,6 +138,21 @@ def create_app(token: str = TOKEN) -> FastAPI:
         return Response(b.getvalue(), media_type="image/png",
                         headers={"X-OpenDGUS-Issues": json.dumps([str(i) for i in issues])[:4000],
                                  "Cache-Control": "no-store"})
+
+    uart_lock = asyncio.Lock()
+
+    @app.websocket("/ws/stm32")
+    async def ws_stm32(socket: WebSocket):
+        if socket.query_params.get("token") != token:
+            await socket.close(code=4401)
+            return
+        await socket.accept()
+        if uart_lock.locked():
+            await socket.close(code=4409)
+            return
+        async with uart_lock:
+            from .emulator.link import serve
+            await serve(socket)
 
     @app.websocket("/ws")
     async def ws(socket: WebSocket):

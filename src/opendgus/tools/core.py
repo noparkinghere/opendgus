@@ -10,6 +10,7 @@ import io
 import json
 import threading
 from dataclasses import dataclass
+from functools import wraps
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -555,6 +556,16 @@ def build() -> dict:
 # ======================================================================= emulator (simulate the built project)
 
 _EMU: dict = {}
+EMU_LOCK = threading.RLock()
+
+
+def _serialized(fn):
+    """Serialize emulator tools with the UART worker (including render and reset)."""
+    @wraps(fn)
+    def call(*args, **kwargs):
+        with EMU_LOCK:
+            return fn(*args, **kwargs)
+    return call
 
 
 def _emu():
@@ -567,6 +578,7 @@ def _emu_shot(dev, scale: float, caption: str) -> ToolImage:
     return ToolImage(_png(dev.render(), scale), caption)
 
 
+@_serialized
 def emulator_start(page: int = 0, scale: float = 0.5) -> ToolImage:
     """Build the project and start the display emulator in its power-on state (variables from their initial
     values). Returns a screenshot. Then use emulator_tap / emulator_set_variable to test behaviour."""
@@ -585,21 +597,18 @@ def emulator_start(page: int = 0, scale: float = 0.5) -> ToolImage:
     page_ids = {pg.id for pg in p.pages}
     dev.set_page(page or (0 if 0 in page_ids else min(page_ids)))
     shot = _emu_shot(dev, scale, json.dumps(dev.state(), default=str)[:1500])
-    _EMU.update(dev=dev, folder=folder)
+    _EMU.update(dev=dev, folder=folder, project=p)
     return shot
 
 
 def _emu_vars(dev) -> dict:
-    out = {}
-    for v in SESSION.load().variables:
-        if v.type != "text":
-            try:
-                out[v.name] = dev.var(v.name)
-            except Exception:
-                pass
-    return out
+    # Read the same word widths and signedness as the compiled 22.bin image.
+    types = {"int16": 0, "int32": 1, "uint16": 5, "uint32": 6, "bits": 5}
+    return {v.name: dev.number(dev.variables[v.name], types[v.type])
+            for v in _EMU["project"].variables if v.type in types and v.name in dev.variables}
 
 
+@_serialized
 def emulator_tap(x: int, y: int, hold_ms: int = 0, scale: float = 0.5) -> ToolImage:
     """Touch the emulated screen at (x, y) in display pixels (hold_ms > 0 keeps it pressed, e.g. to test
     repeating +/- buttons). Returns a screenshot; the caption lists changed variables and the current page."""
@@ -612,14 +621,20 @@ def emulator_tap(x: int, y: int, hold_ms: int = 0, scale: float = 0.5) -> ToolIm
                                             default=str))
 
 
+@_serialized
 def emulator_set_variable(name: str, value: int, scale: float = 0.5) -> ToolImage:
     """Set a variable in the emulator as the MCU would (e.g. a sensor value) and return a screenshot."""
     dev = _emu()
-    dev.set_var(name, value)
+    var = next((v for v in _EMU["project"].variables if v.name == name), None)
+    if var and var.type in ("int32", "uint32"):
+        dev.write_vp(dev.variables[name], [value >> 16, value])
+    else:
+        dev.set_var(name, value)
     dev.tick(40)
-    return _emu_shot(dev, scale, json.dumps({"page": dev.state().get("page"), name: dev.var(name)}))
+    return _emu_shot(dev, scale, json.dumps({"page": dev.state().get("page"), name: _emu_vars(dev).get(name)}))
 
 
+@_serialized
 def emulator_wait(ms: int, scale: float = 0.5) -> ToolImage:
     """Let virtual time pass without touching the screen (animations play, auto-dim kicks in). Returns a
     screenshot; the caption has the page and the backlight %."""
@@ -630,6 +645,7 @@ def emulator_wait(ms: int, scale: float = 0.5) -> ToolImage:
                                              "dimmed": st["dimmed"]}))
 
 
+@_serialized
 def emulator_set_page(page: int, scale: float = 0.5) -> ToolImage:
     """Switch page as the MCU does (VP 0x0084 = 5A01 + page), e.g. to show the screensaver page."""
     dev = _emu()
@@ -638,6 +654,7 @@ def emulator_set_page(page: int, scale: float = 0.5) -> ToolImage:
     return _emu_shot(dev, scale, json.dumps({"page": dev.state().get("page")}))
 
 
+@_serialized
 def emulator_state() -> dict:
     """Current emulator state: page, all variables, and the UART frames the display has sent."""
     dev = _emu()

@@ -1,0 +1,35 @@
+.stm32 {
+  height: 100%; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px;
+  background: radial-gradient(ellipse at top right, #10263b, transparent 70%), var(--bg);
+}
+.stm32 header { padding: 2px 3px; }
+.stm32 header svg { color: var(--accent); }
+.stm32 header .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stm32 section {
+  padding: 14px; background: var(--panel); border: 1px solid var(--border-2); border-radius: 10px;
+}
+.stm32 .stm-hint { margin-top: 8px; color: var(--text-2); }
+.stm32 [role=alert] { margin-top: 6px; color: var(--warn); user-select: text; }
+.stm-panels { display: grid; grid-template-columns: minmax(235px, 2fr) minmax(380px, 3fr); gap: 12px; }
+.stm32 .stm-board {
+  background: linear-gradient(140deg, #12354b, #112538 70%); border-color: #205271;
+  display: flex; flex-direction: column; gap: 11px; min-width: 0;
+}
+.stm-board strong { font-size: 15px; }
+.stm-board .muted { color: var(--text-2); }
+.stm-board .stm-result { overflow-wrap: anywhere; color: #8de2ff; user-select: text; }
+.stm-bus { color: #8de2ff; padding-top: 10px; border-top: 1px solid #295069; }
+.stm-led { width: 11px; height: 11px; border-radius: 50%; background: #344960; border: 1px solid #56718a; }
+.stm-led.lit { background: #67fbbb; border-color: #93ffda; box-shadow: 0 0 10px #29fda5; }
+.stm-controls { display: grid; gap: 10px; }
+.stm-controls label { flex: 1; min-width: 0; color: var(--text-2); font-size: 12px; }
+.stm-controls label:not(.row) { display: grid; gap: 4px; }
+.stm-controls input, .stm-controls select { color: var(--text); }
+.stm-controls .row.small { flex: auto; white-space: nowrap; }
+.stm32 .stm-monitor { display: flex; flex-direction: column; flex: 1; min-height: 135px; gap: 10px; }
+.stm-log { flex: 1; overflow: auto; user-select: text; background: var(--bg); border-radius: 6px; padding: 6px 10px; }
+.stm-log div { display: grid; grid-template-columns: 92px 32px 1fr; gap: 6px; padding: 3px 0; }
+.stm-log time, .stm-log p { color: var(--text-2); }
+.stm-log .TX { color: var(--accent); }
+.stm-log .RX { color: #5eedbd; }
+.stm-log .UP { color: #f9c874; }
