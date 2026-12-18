@@ -173,6 +173,7 @@ export interface TemplateInfo {
 }
 
 export interface Catalog {
+  display_bauds: number[];
   widgets: WidgetInfo[];
   dgus_controls: DgusControlInfo[];
   element_schema: JsonSchema;

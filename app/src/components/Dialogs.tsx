@@ -183,6 +183,9 @@ export function DeviceDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const api = useStore((s) => s.api)!;
   const baudDefault = useStore((s) => s.project?.display.baud ?? 115200);
+  const bauds = useStore((s) => s.catalog?.display_bauds);
+  // The currently attached screen may use a different rate than the project being uploaded.
+  const portBauds = [...new Set([...(bauds ?? []), 921600, baudDefault])].sort((a, b) => a - b);
   const [ports, setPorts] = useState<{ port: string; description: string }[] | null>(null);
   const [port, setPort] = useState("");
   const [baud, setBaud] = useState(baudDefault);
@@ -240,7 +243,7 @@ export function DeviceDialog({ onClose }: { onClose: () => void }) {
         <label className="field">
           <span>{t("device.baud")}</span>
           <select value={baud} onChange={(e) => setBaud(Number(e.target.value))}>
-            {[9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600].map((b) => <option key={b} value={b}>{b}</option>)}
+            {portBauds.map((b) => <option key={b} value={b}>{b}</option>)}
           </select>
         </label>
         <div className="row gap">

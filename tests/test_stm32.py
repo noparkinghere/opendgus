@@ -8,6 +8,7 @@ from opendgus.emulator import Device
 from opendgus.emulator.link import Link
 from opendgus.emulator.stm32 import STM32, USART1
 from opendgus.emulator.uart import DisplayUART, VirtualWire
+from opendgus.formats.cfg import SUPPORTED_BAUDS
 from opendgus.model import Variable
 from opendgus.server import create_app
 from opendgus.templates import home_control
@@ -85,7 +86,36 @@ def project(tmp_path, monkeypatch):
     p.display.uart_crc = True
     p.save(tmp_path)
     T.emulator_start()
-    return p
+    return T._EMU["project"]
+
+
+def test_burst_across_display_bauds(project, monkeypatch):
+    """Drive both virtual wires with a fixed clock so slow links split replies across reads."""
+    clock = [0.0]
+    monkeypatch.setattr("opendgus.emulator.uart.monotonic", lambda: clock[0])
+    vp = T._emu().variables["counter"]
+    values = [0, 1, 0x12345678, 0xffffffff]
+    for baud in SUPPORTED_BAUDS:
+        project.display.baud = baud
+        link = Link()
+        assert link.connect("virtual")["baud"] == baud
+        for value in values:
+            link.step(dict(cmd=0x82, vp=vp, value=value, count=2))
+            link.step(dict(cmd=0x83, vp=vp, count=2))
+        replies = []
+        for _ in range(100):
+            clock[0] += 0.01
+            event = link.step()
+            if event:
+                replies.extend(bytes.fromhex(raw) for direction, raw in event["frames"] if direction == "RX")
+            if not link.to_screen.pending and not link.to_mcu.pending:
+                break
+        expected = []
+        for value in values:
+            expected.append(frame(0x82, b"OK", True))
+            expected.append(frame(0x83, words(vp) + b"\x02" + value.to_bytes(4, "big"), True))
+        assert replies == expected
+        assert link.board.state() == dict(received=4, ack=4, vp=vp, value=values[-1], led=True)
 
 
 def test_desktop_session_auth_touch_and_write(project):

@@ -57,6 +57,7 @@ function BoardSelect({ boards, value, onChange }: { boards: BoardInfo[]; value: 
 
 function CodeTab() {
   const { t } = useTranslation();
+  const bauds = useStore((s) => s.catalog?.display_bauds);
   const api = useStore((s) => s.api)!;
   const project = useStore((s) => s.project)!;
   const st = useStore.getState;
@@ -79,6 +80,7 @@ function CodeTab() {
   }));
   const allBoards = [...boards.filter((b) => !b.custom), ...customBoards];
   const info = allBoards.find((b) => b.id === board);
+  const suggestedBaud = info && bauds?.filter(b => b <= info.max_baud).at(-1);
   const savedProfile = (project.board_profiles ?? []).find((p) => p.id === board);
   const dirtyBoard = !!draft && !!savedProfile && JSON.stringify(draft) !== JSON.stringify(savedProfile);
 
@@ -169,9 +171,11 @@ function CodeTab() {
           {project.display.baud > info.max_baud && (
             <div className="alert warn small">
               {t("controller.baudWarn", { baud: project.display.baud, max: info.max_baud })}
-              <button className="btn sm" onClick={() => st().commit({ ...st().project!, display: { ...st().project!.display, baud: info.max_baud } })}>
-                {t("controller.setBaud", { max: info.max_baud })}
-              </button>
+              {suggestedBaud && (
+                <button className="btn sm" onClick={() => st().commit({ ...st().project!, display: { ...st().project!.display, baud: suggestedBaud } })}>
+                  {t("controller.setBaud", { max: suggestedBaud })}
+                </button>
+              )}
             </div>
           )}
         </div>

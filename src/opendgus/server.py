@@ -118,10 +118,12 @@ def create_app(token: str = TOKEN) -> FastAPI:
         from pydantic import TypeAdapter
         from . import widgets as W
         from .formats import spec as S
+        from .formats.cfg import SUPPORTED_BAUDS
         return {"widgets": [w.schema() for w in W.WIDGETS.values()],
                 "dgus_controls": T.list_dgus_controls(),
                 "element_schema": TypeAdapter(Element).json_schema(),
                 "project_schema": Project.model_json_schema(),
+                "display_bauds": SUPPORTED_BAUDS,
                 "profiles": T.list_display_profiles(),
                 "templates": T.list_templates(),
                 "spec_count": len(S.REGISTRY)}

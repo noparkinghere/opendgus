@@ -196,6 +196,7 @@ function MultiProperties({ items }: { items: Item[] }) {
 
 function PageProperties() {
   const { t } = useTranslation();
+  const bauds = useStore((s) => s.catalog?.display_bauds);
   const page = useStore(currentPage);
   const project = useStore((s) => s.project)!;
   const st = useStore.getState;
@@ -240,7 +241,8 @@ function PageProperties() {
       <Row label={t("props.beep")}><Switch checked={!!d.touch_beep} onChange={(v) => st().commit({ ...st().project!, display: { ...st().project!.display, touch_beep: v } })} /></Row>
       <Row label={t("props.baud")}>
         <select value={d.baud} onChange={(e) => st().commit({ ...st().project!, display: { ...st().project!.display, baud: Number(e.target.value) } })}>
-          {[9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600].map((b) => <option key={b} value={b}>{b}</option>)}
+          {!bauds?.includes(d.baud) && <option value={d.baud} disabled>{d.baud}</option>}
+          {bauds?.map((b) => <option key={b} value={b}>{b}</option>)}
         </select>
       </Row>
     </div>

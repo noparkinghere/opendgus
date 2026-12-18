@@ -7,6 +7,7 @@ from urllib.request import urlopen
 
 from fastapi.testclient import TestClient
 
+from opendgus.formats.cfg import CfgOptions, SUPPORTED_BAUDS, build_cfg
 from opendgus.server import create_app
 from opendgus.tools import SESSION
 
@@ -78,6 +79,10 @@ def test_tools_and_editing_flow(tmp_path):
 
     cat = c.get("/api/catalog").json()
     assert cat["spec_count"] == 47 and any(w["type"] == "toggle" for w in cat["widgets"])
+    assert cat["display_bauds"] == list(SUPPORTED_BAUDS)
+    assert 4800 in cat["display_bauds"] and 921600 not in cat["display_bauds"]
+    for baud in cat["display_bauds"]:
+        build_cfg(CfgOptions(baud=baud))
 
 
 def test_websocket_notifies_changes(tmp_path):
