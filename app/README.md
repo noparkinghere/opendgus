@@ -22,8 +22,7 @@ Other scripts:
 | `npm test` | vitest unit tests (schema→form mapping, snapping, undo stack, project helpers) |
 | `npm run smoke -- [out.png] [projectFolder] [--select c5] [--lang ro]` | builds, opens a project (by default a fresh `home_control` template) and saves a screenshot |
 | `npm run dist:backend` | builds the Python sidecar with PyInstaller into `packaging/dist/opendgus-backend` |
-| `npm run dist:stm32` | builds the standalone controller into `packaging/dist/STM32` |
-| `npm run dist:app` | builds the controller, renderer and installers (needs the sidecar built first) |
+| `npm run dist:app` | builds the renderer and editor installers (needs the sidecar built first) |
 | `npm run dist` | both of the above: installers in `app/release/` |
 
 ## Packaging (installers)
@@ -37,9 +36,10 @@ npm run dist                     # sidecar + renderer + electron-builder for thi
 * `packaging/opendgus-backend.spec` builds one folder with three console programs sharing one `_internal/` bundle:
   `opendgus-server` (editor backend), `opendgus-mcp` (MCP server for external AI apps) and `opendgus-load` (flasher).
   electron-builder copies it to `resources/backend`.
-* `packaging/stm32.spec` builds a separate GUI program. Use Python with Tk support.
-  The entire `resources/STM32` directory can be distributed independently. From source,
-  run `python -m opendgus.emulator.console` in the project environment.
+* OpenDGUS_Buds is released independently. From the repository root run
+  `python tools/build_buds.py` with Tk, pyserial and PyInstaller. The version comes from
+  `pyproject.toml`. From an editable checkout, run `python -m opendgus_buds`.
+  Pair it manually or select its executable in Run. No Buds program is shipped inside the editor.
 * Output in `app/release/`: Windows `OpenDGUS-Setup-<ver>-x64.exe` (NSIS) and `OpenDGUS-<ver>-portable-x64.exe`,
   macOS `.dmg`, Linux `.AppImage`. Builds are unsigned.
 * Icons: `packaging/icons/make_icons.py` renders `icon.png`/`icon.ico` from the brand mark.

@@ -2,6 +2,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 const api = {
+  chooseBuds: (title: string) => ipcRenderer.invoke("buds:choose", title),
   getConfig: () => ipcRenderer.invoke("config:get"),
   openFolder: (opts?: { title?: string; create?: boolean }) => ipcRenderer.invoke("dialog:openFolder", opts),
   openImage: (title?: string) => ipcRenderer.invoke("dialog:openImage", title),

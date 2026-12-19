@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "opendgus"
-version = "0.6.5"
+version = "0.6.6"
 description = "Open-source designer and toolkit for DWIN T5L (DGUS II) smart displays"
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -36,15 +36,11 @@ build = ["pyinstaller>=6.10"]
 [project.scripts]
 opendgus-load = "opendgus.device.dwinload:main"
 opendgus-emu = "opendgus.emulator.dwinemu:main"
-opendgus-stm32 = "opendgus.emulator.console:main"
 opendgus-mcp = "opendgus.mcp_server:main"
 opendgus-server = "opendgus.server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/opendgus"]
-
-[tool.hatch.build.targets.wheel.force-include]
-"app/src/locales" = "opendgus/data/stm32/locales"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

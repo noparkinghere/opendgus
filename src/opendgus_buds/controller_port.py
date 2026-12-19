@@ -9,8 +9,8 @@ import time
 import serial
 from serial.tools.list_ports import comports
 
-from ..formats.cfg import SUPPORTED_BAUDS
-from .stm32 import STM32
+from opendgus.formats.cfg import SUPPORTED_BAUDS
+from opendgus.emulator.stm32 import STM32
 
 
 def ports():

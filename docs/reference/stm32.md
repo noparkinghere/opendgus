@@ -1,8 +1,18 @@
-# STM32 串口仿真 / STM32 serial simulator
+# OpenDGUS_Buds · STM32 串口仿真
+
+OpenDGUS 和 OpenDGUS_Buds 分别发布。下载两个免安装包并完整解压到同一父目录，保留各自的运行库。
+
+```text
+OpenDGUS/OpenDGUS.exe
+OpenDGUS_Buds/OpenDGUS_Buds.exe
+```
+
+安装版或自定义存放位置可在 OpenDGUS 的 **运行 → 无下位机 · 触摸交互 → 选择 Buds 程序** 中指定
+`OpenDGUS_Buds.exe`。选择后立即启动并记忆路径。以后直接切换仿真设备即可。
 
 ## 试用
 
-1. 用 Home control 模板新建项目，点击 **运行**，在右侧 **仿真设备** 选择 **STM32 串口仿真**。主软件启动独立程序，自动传入项目变量、页面、波特率和 CRC 设置。
+1. 用 Home control 模板新建项目，点击 **运行**，在右侧 **仿真设备** 选择 **OpenDGUS_Buds · STM32**。主软件启动独立程序，自动传入项目变量、页面、波特率和 CRC 设置。
 2. 选择 `dev1`，写入 `1`。主窗口的 Kitchen 灯亮起。点击 **读取**，查看返回值和 PC13 指示灯。
 3. 在主窗口点击 Kitchen 灯，串口监视器会显示 UP 上报帧。PC13 在收到非零数据时亮起，收到 0 时熄灭。写入成功的 ACK 不改变指示灯。
 4. 选择 Climate 并点击 **切换页面**，再选择 `temperature` 写入 `235`。模板按一位小数显示。**每 500 ms 读取** 用于观察没有自动上报的变量。
@@ -20,17 +30,51 @@
 
 ## 独立使用
 
-Windows 安装版可从开始菜单打开 **OpenDGUS STM32**，也可以运行安装目录中的
-`resources/STM32/OpenDGUS-STM32.exe`。单独下载控制器 ZIP 时请完整解压并保留同目录的 `_internal`。
+单独运行 `OpenDGUS_Buds.exe` 即可使用控制器。请保留同目录的 `_internal`。
 
-- **独立程序接真实屏幕**。选择 **串口**，选择屏幕所在 COM 口，设置波特率和 CRC16，点击 **连接**。输入十六进制 VP、位宽和数值，点击写入或读取。页码可手动输入。真实屏幕不提供项目变量名，请对照工程的 `build/manifest.json`。
-- **手动配对仿真屏**。先打开独立程序。在主软件运行界面的触摸模式下，点击 **配对已打开的 STM32**。在独立程序中选择 **内置虚拟串口**，粘贴配对码并在 60 秒内点击 **连接**。配对码仅限本机使用一次。断开后，手动启动的独立程序继续运行。
+- **独立程序接真实屏幕**。选择 **真实屏幕 · 串口**，选择屏幕所在 COM 口，设置波特率和 CRC16，点击 **连接**。输入十六进制 VP、位宽和数值，点击写入或读取。页码可手动输入。真实屏幕不提供项目变量名，请对照工程的 `build/manifest.json`。
+- **手动配对仿真屏**。先打开独立程序。在主软件运行界面的触摸模式下，点击 **手动配对 Buds**。在独立程序中选择 **OpenDGUS · 虚拟串口**，粘贴配对码并在 60 秒内点击 **连接**。配对码仅限本机使用一次。断开后，手动启动的独立程序继续运行。
 - **使用已有串口对**。主软件选择真机模式，独立程序选择串口模式，分别连接一对已互连串口的两端。两端需要使用相同的波特率和 CRC 配置。
 
 系统串口只在手动选择并连接后打开。主软件采用运行时编译的工程波特率、8N1 和 CRC 设置。修改项目后请重新运行。
 在页面属性的 **串口波特率** 中选择编译器支持的档位。旧工程如果保存了 `921600`，请先改为双方都支持的档位，例如 `115200`。
 上传窗口里的波特率用于连接当前设备，修改它不会改变工程配置。
 端口打开仅表示系统允许访问端口。用读取操作和 RX 计数确认双向连接。触摸上报还取决于工程和控件的自动上报选项。
+
+## 导出 STM32 通讯代码
+
+选好 VP、位宽和数值，点击 **导出 STM32 通讯代码**。离线也可使用。每次在所选目录中新建
+`DGUS_UART` 或带后缀的目录，保留以前的导出。生成的 4 个文件只包含通讯部分。
+
+| 文件 | 用途 |
+| --- | --- |
+| `dgus.c`、`dgus.h` | C99 收发、分帧、CRC、读写 VP、切页和背光，无动态分配 |
+| `dgus_config.h` | 当前波特率、CRC、选中的读写参数，配对时还包含项目数字变量的 VP 宏 |
+| `dgus_stm32_hal.h` | 可选的 HAL 阻塞发送适配。使用其他驱动时调用 `dgus_init` 注册自己的发送函数 |
+
+将 `dgus.c` 加入 STM32 工程，添加头文件目录。用现有工程初始化 UART，匹配 `DGUS_BAUD` 和 8N1。
+以下示例假定工程已定义 HAL 串口句柄 `huart1`，在初始化后调用 `display_start`。
+
+```c
+#include "usart.h"
+#include "dgus_stm32_hal.h"
+static dgus_t display;
+
+int display_start(void) {
+    dgus_hal_init(&display, &huart1);
+    return dgus_read_selected(&display);
+}
+
+dgus_result_t display_receive(uint8_t byte, dgus_data_t *data) {
+    return dgus_feed(&display, byte, data);
+}
+```
+
+按接收顺序逐字节调用 `display_receive`。收到 `DGUS_DATA` 时检查 `data.vp` 和 `data.count`，
+在传入下一个字节之前用 `dgus_word(&data, 0)` 读取首字。32 位量高字在前。
+收到 `DGUS_ACK` 表示写入应答。串口发生错误或半帧超时后调用 `dgus_reset_rx(&display)`。
+需要写入时，在主循环中显式调用 `dgus_write_selected(&display)`。阻塞发送应在中断外执行。
+初始化、接收中断或 DMA 调度和业务逻辑由目标工程负责。
 
 ## Frame examples
 
@@ -52,7 +96,7 @@ word count as RX. A simultaneous touch on that same VP can be indistinguishable 
 
 ## Scope and development
 
-The bundled [C firmware](../../src/opendgus/data/stm32/controller.c) runs as Thumb machine code.
+The bundled [C firmware](https://github.com/noparkinghere/opendgus/blob/dev/src/opendgus/data/stm32/controller.c) runs as Thumb machine code.
 A small interpreter implements the instruction subset used by this firmware with 20 KiB of SRAM,
 USART1 data/status and configuration registers, and GPIOC output. The host calls the firmware
 on commands and received bytes. The firmware generates and parses DGUS packets and drives PC13.

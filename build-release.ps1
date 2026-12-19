@@ -165,8 +165,6 @@ $appRelease = Join-Path $App "release"
 $files = Get-ChildItem $appRelease -File | Where-Object { $_.Extension -eq ".exe" -and $_.Name -notlike "*-Fast-Setup-*" }
 if (-not ($files | Where-Object { $_.Name -like "*Setup*.exe" })) { Fail "no installer found in app\release" }
 $files | Copy-Item -Destination $out
-Compress-Archive -LiteralPath (Join-Path $Root "packaging\dist\STM32") `
-  -DestinationPath (Join-Path $out "OpenDGUS-STM32-$Version-x64.zip")
 
 $fastSetup = Join-Path $appRelease "nsis-web\OpenDGUS-Fast-Setup-$Version-x64.exe"
 $fastPayload = Join-Path $appRelease "nsis-web\opendgus-editor-$Version-x64.nsis.7z"
@@ -192,7 +190,6 @@ $changes = if ($prev) { "### Changes since $prev" } else { "### Changes" }
 $lines = @(
   "## OpenDGUS $Version", "",
   "### Downloads",
-  "- **OpenDGUS-STM32-$Version-x64.zip** for the standalone controller. Extract the folder and run OpenDGUS-STM32.exe.",
   "- **OpenDGUS-Fast-Setup-$Version-x64.zip**: quick-start offline installer. Extract both files into the same folder and open the setup exe.",
   "- **OpenDGUS-Setup-$Version-x64.exe**: Windows installer",
   "- **OpenDGUS-$Version-portable-x64.exe**: Windows portable, no install needed",

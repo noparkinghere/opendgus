@@ -12,9 +12,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const venv = process.platform === "win32" ? path.join(root, ".venv", "Scripts", "python.exe") : path.join(root, ".venv", "bin", "python");
 const python = process.env.OPENDGUS_PYTHON || (existsSync(venv) ? venv : process.platform === "win32" ? "python" : "python3");
 
-const stm32 = process.argv.includes("--stm32");
 const args = [
-  "-m", "PyInstaller", path.join("packaging", stm32 ? "stm32.spec" : "opendgus-backend.spec"),
+  "-m", "PyInstaller", path.join("packaging", "opendgus-backend.spec"),
   "--noconfirm", "--clean",
   "--distpath", path.join("packaging", "dist"),
   "--workpath", path.join("packaging", "build"),
@@ -22,8 +21,7 @@ const args = [
 console.log(`> ${python} ${args.join(" ")}`);
 const r = spawnSync(python, args, { cwd: root, stdio: "inherit" });
 if (r.error) console.error(r.error.message);
-const exe = path.join(root, "packaging", "dist", stm32 ? "STM32" : "opendgus-backend",
-  (stm32 ? "OpenDGUS-STM32" : "opendgus-server") + (process.platform === "win32" ? ".exe" : ""));
+const exe = path.join(root, "packaging", "dist", "opendgus-backend", `opendgus-server${process.platform === "win32" ? ".exe" : ""}`);
 if (r.status === 0 && !existsSync(exe)) {
   console.error(`PyInstaller finished but ${exe} is missing`);
   process.exit(1);

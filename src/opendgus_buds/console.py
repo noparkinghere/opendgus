@@ -5,24 +5,25 @@ import os
 from pathlib import Path
 import time
 import tkinter as tk
-from tkinter import ttk
+from tkinter import filedialog, messagebox, ttk
 
-from .. import __version__
-from ..formats.cfg import SUPPORTED_BAUDS
+from . import __version__
+from opendgus.formats.cfg import SUPPORTED_BAUDS
 from .controller_port import Controller, ports
+from .export import export_c
 
 BG, PANEL, TEXT, MUTED = "#0b1220", "#162235", "#edf5ff", "#a6bad1"
 BLUE, GREEN, AMBER = "#38c4ff", "#61efb5", "#ffc26b"
 
 
 def translations():
-    lang = os.getenv("OPENDGUS_STM32_LANG") or locale.getlocale()[0] or "en"
+    lang = os.getenv("OPENDGUS_BUDS_LANG") or locale.getlocale()[0] or "en"
     lang = lang.lower()
     code = "zh-CN" if lang.startswith(("zh", "chinese")) else "ro" if lang.startswith(("ro", "romanian")) else "en"
     source = Path(__file__).resolve()
-    directory = source.parents[1] / "data/stm32/locales"
+    directory = source.parent / "locales"
     if not directory.exists():
-        directory = source.parents[3] / "app/src/locales"
+        directory = source.parents[2] / "app/src/locales"
     strings = json.loads((directory / f"{code}.json").read_text(encoding="utf-8"))
     return {**strings["stm32"], "clear": strings["run"]["clearLog"]}
 
@@ -34,14 +35,14 @@ class Console:
         self.controller = None
         self.next_poll = 0
         self.labels = t = translations()
-        root.title(f"OpenDGUS · {t['title']}  {__version__}")
+        root.title(f"OpenDGUS_Buds  {__version__}  ·  {t['title']}")
         root.configure(bg=BG)
-        root.geometry("900x680")
-        root.minsize(790, 580)
+        root.geometry("960x720")
+        root.minsize(890, 610)
         root.protocol("WM_DELETE_WINDOW", self.close)
         style = ttk.Style(root)
         style.theme_use("clam")
-        style.configure(".", font=("TkDefaultFont", 10), padding=5)
+        style.configure(".", font=("Segoe UI", 10), padding=5)
         style.configure("TButton", background="#273b56", foreground=TEXT, borderwidth=0, padding=(13, 7))
         style.map("TButton", background=[("active", "#38536e")], foreground=[("disabled", MUTED)])
         style.configure("Primary.TButton", background=BLUE, foreground=BG)
@@ -72,18 +73,22 @@ class Console:
             return widget
 
         header = row(root, BG, padx=15, pady=(10, 4))
-        label(header, "STM32F103C8", BLUE, font=("Segoe UI", 16, "bold"))
-        label(header, "Cortex-M3   /   USART1   ⇄   DGUS UART2")
+        label(header, "OpenDGUS_Buds", BLUE, font=("Segoe UI", 17, "bold"))
+        label(header, "STM32F103C8    /    USART1  ⇄  DGUS UART2")
         self.status = label(header, t["offline"], AMBER)
-        self.title = label(row(root, BG, padx=15), t["standaloneHint"], TEXT)
+        self.export_button = ttk.Button(header, text=t["export"], command=self.export, style="Primary.TButton")
+        self.export_button.pack(side="right", padx=4)
+        self.title = label(row(root, BG, padx=15), t["intro"], TEXT)
         connection = card()
+        label(row(connection, padx=8, pady=(5, 0)), t["linkTitle"], BLUE, font=("Segoe UI", 10, "bold"))
         bar = row(connection, padx=7, pady=(6, 0))
-        self.mode = field(ttk.Combobox(bar, values=(t["serial"], t["virtual"]), width=19, state="readonly"))
+        self.mode = field(ttk.Combobox(bar, values=(t["physical"], t["paired"]), width=24, state="readonly"))
         self.mode.current(int(self.auto))
         self.mode.bind("<<ComboboxSelected>>", lambda _: self.choose_mode())
-        self.port = field(ttk.Combobox(bar, width=20, state="readonly"), True)
+        self.port = field(ttk.Combobox(bar, width=18, state="readonly"), True)
         self.refresh = field(ttk.Button(bar, text=t["refresh"], command=self.refresh_ports))
-        self.baud = field(ttk.Combobox(bar, values=SUPPORTED_BAUDS, width=9, state="readonly"))
+        label(bar, t["baud"])
+        self.baud = field(ttk.Combobox(bar, values=SUPPORTED_BAUDS, width=8, state="readonly"))
         self.baud.set("115200")
         self.crc = tk.BooleanVar()
         self.check = field(ttk.Checkbutton(bar, text="CRC16", variable=self.crc))
@@ -92,6 +97,7 @@ class Console:
 
         panel = card()
         status = row(panel, padx=8, pady=4)
+        label(status, t["vpTitle"], BLUE, font=("Segoe UI", 10, "bold"))
         self.led = label(status, "●  PC13", MUTED, font=("Segoe UI", 11, "bold"))
         self.stats = label(status, "ACK 0   RX 0")
         self.last = label(status, "—", BLUE, font=("Consolas", 12, "bold"))
@@ -119,7 +125,7 @@ class Console:
         self.address.trace_add("write", self.sync_type)
 
         monitor = row(root, BG, padx=14)
-        label(monitor, t["monitor"], TEXT)
+        label(monitor, t["monitor"], BLUE, font=("Segoe UI", 10, "bold"))
         label(monitor, t["directions"])
         ttk.Button(monitor, text=t["clear"], command=self.clear).pack(side="right")
         self.log = tk.Text(root, bg="#080e19", fg=TEXT, font=("Consolas", 10), wrap="char",
@@ -134,12 +140,27 @@ class Console:
             root.after_idle(self.toggle_link)
         root.after(15, self.tick)
 
+    def export(self):
+        t = self.labels
+        folder = filedialog.askdirectory(parent=self.root, title=t["exportFolder"], mustexist=True)
+        if not folder:
+            return
+        try:
+            variables = self.controller.info["variables"] if self.controller else []
+            path = export_c(folder, int(self.baud.get()), self.crc.get(), variables, self.address.get(),
+                            16 * (self.width.current() + 1), self.value.get())
+        except (ValueError, OSError) as exc:
+            messagebox.showerror(t["export"], t["invalid"] if isinstance(exc, ValueError) else str(exc),
+                                 parent=self.root)
+            return
+        messagebox.showinfo(t["exported"], str(path), parent=self.root)
+
     def refresh_ports(self):
         devices = ports()
         self.port.configure(values=list(devices))
         if self.port.get() not in devices:
             self.port.set("")
-        self.message.configure(text="" if devices else self.labels["noPorts"])
+        self.message.configure(text=self.labels["selectPort"] if devices else self.labels["noPorts"])
 
     def choose_mode(self):
         self.port.set("")
@@ -166,7 +187,7 @@ class Console:
                 widget.configure(state="disabled")
         else:
             self.poll.set(False)
-            self.title.configure(text=t["standaloneHint"])
+            self.title.configure(text=t["intro"])
             self.variable.configure(values=[t["manual"]])
             self.variable.current(0)
             self.page.configure(values=[])
@@ -311,7 +332,7 @@ class Console:
 
 def main():
     root = tk.Tk()
-    Console(root, os.environ.pop("OPENDGUS_STM32_PAIR", ""))
+    Console(root, os.environ.pop("OPENDGUS_BUDS_PAIR", ""))
     root.mainloop()
 
 

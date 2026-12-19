@@ -79,7 +79,10 @@ of frames the display would send on its UART.
 In **Run → Simulation device**, choose touch only, the STM32 simulator, or an external MCU.
 The STM32 option launches a separate program and pairs it with the simulated display over a
 temporary virtual UART. Close the controller to return to touch only. You can also launch
-`OpenDGUS-STM32.exe` independently and select a serial port to operate a physical DGUS display.
+`OpenDGUS_Buds.exe` independently and select a serial port to operate a physical DGUS display.
+Download **OpenDGUS** and **OpenDGUS_Buds** separately from the [releases](https://github.com/noparkinghere/opendgus/releases).
+Extract them as sibling folders, or use **Locate Buds** in Run. Buds exports a portable C99 UART
+library with your selected VP, baud rate, CRC setting and an optional STM32 HAL adapter.
 See the [serial simulator guide](docs/reference/stm32.md) for manual pairing, examples and limits.
 
 ## Getting started

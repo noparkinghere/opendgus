@@ -78,6 +78,7 @@ function writeRecent(list: Recent[]) {
 // safeStorage and stored as base64 in secrets.json; they are never written in clear text and never logged. When
 // the OS offers no encryption, secrets are kept in memory for this run only.
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
+const budsFile = () => path.join(app.getPath("userData"), "buds-path.txt");
 const secretsFile = () => path.join(app.getPath("userData"), "secrets.json");
 const KEY_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const memorySecrets = new Map<string, string>();
@@ -208,6 +209,19 @@ async function smokeCapture(reason: string) {
 // ------------------------------------------------------------------ IPC
 
 function registerIpc(backendReady: Promise<void>) {
+  ipcMain.handle("buds:choose", async (event, title: string) => {
+    if (!win || event.sender !== win.webContents) return null;
+    const name = process.platform === "win32" ? "OpenDGUS_Buds.exe" : "OpenDGUS_Buds";
+    const result = await dialog.showOpenDialog(win, {
+      title, properties: ["openFile"], defaultPath: name,
+      filters: process.platform === "win32" ? [{ name, extensions: ["exe"] }] : [],
+    });
+    if (result.canceled) return null;
+    const file = result.filePaths[0];
+    if (path.basename(file) !== name || !fs.statSync(file).isFile()) throw new Error(name);
+    fs.writeFileSync(budsFile(), file, "utf8");
+    return file;
+  });
   ipcMain.handle("config:get", async () => {
     await backendReady;
     return {
@@ -331,7 +345,10 @@ if (!cli.smokeOut && !app.requestSingleInstanceLock()) {
     sidecarDir = sidecar;
     mcp = mcpCommand(root, sidecar);
     try {
-      backendInfo = await backend.start(serverLaunch(root, sidecar, cli.project));
+      const spec = serverLaunch(root, sidecar, cli.project);
+      spec.env.OPENDGUS_APP_DIR = process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(process.execPath);
+      spec.env.OPENDGUS_BUDS_CONFIG = budsFile();
+      backendInfo = await backend.start(spec);
       exposeBackendHeaders(backendInfo);
     } catch (e) {
       backend.stop();

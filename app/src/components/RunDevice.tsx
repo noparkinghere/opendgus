@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Api } from "../lib/api";
+import { bridge, type Api } from "../lib/api";
 import type { Session } from "../lib/stm32";
 import { Icon } from "./Icons";
 
@@ -19,6 +19,7 @@ export function RunDevice({ api, onWrite }: { api: Api; onWrite: () => void }) {
   const [error, setError] = useState("");
   const [traffic, setTraffic] = useState<string[]>([]);
   const [errors, setErrors] = useState(0);
+  const [choosing, setChoosing] = useState(false);
   const refresh = useRef(onWrite);
   refresh.current = onWrite;
 
@@ -49,6 +50,18 @@ export function RunDevice({ api, onWrite }: { api: Api; onWrite: () => void }) {
     if (next === "external") void scan();
   };
 
+  const chooseBuds = async () => {
+    setChoosing(true);
+    try {
+      const file = await bridge.chooseBuds?.(t("stm32.chooseBuds"));
+      if (file) select("desktop");
+    } catch {
+      setError(t("stm32.missingBuds"));
+    } finally {
+      setChoosing(false);
+    }
+  };
+
   useEffect(() => {
     if (!connection) return;
     let active = true;
@@ -76,7 +89,9 @@ export function RunDevice({ api, onWrite }: { api: Api; onWrite: () => void }) {
             const frames = msg.frames.map(([dir, raw]: [string, string]) => dir + " " + raw.toUpperCase());
             setTraffic(prev => [...frames.reverse(), ...prev].slice(0, 100));
           }
-        } else if (msg.type === "error") setError(msg.message);
+        } else if (msg.type === "error") {
+          setError(msg.message === "OpenDGUS_Buds" ? t("stm32.missingBuds") : msg.message);
+        }
       };
       ws.onclose = e => {
         if (!active) return;
@@ -104,14 +119,18 @@ export function RunDevice({ api, onWrite }: { api: Api; onWrite: () => void }) {
       <span className="spacer" />
       {connection && <><span className={session ? "live-dot" : ""} />{t(session ? "stm32.online" : "stm32.connecting")}</>}
     </label>
-    <select aria-label={t("stm32.device")} value={mode} onChange={e => select(e.target.value as Mode)}>
+    <select aria-label={t("stm32.device")} value={mode} disabled={choosing} onChange={e => select(e.target.value as Mode)}>
       <option value="touch">{t("stm32.touch")}</option>
-      <option value="desktop">{t("stm32.title")}</option>
+      <option value="desktop">OpenDGUS_Buds · STM32</option>
       <option value="external">{t("stm32.hardware")}</option>
     </select>
     {mode === "touch" && <>
       <span className="small muted">{t("stm32.touchHint")}</span>
-      <button className="link small" onClick={() => select("desktop", true)}>{t("stm32.pairOpen")}</button>
+      <div className="row gap">
+        <button className="link small" disabled={choosing} onClick={() => select("desktop", true)}>{t("stm32.pairOpen")}</button>
+        {bridge.chooseBuds && <button className="link small" disabled={choosing} onClick={chooseBuds}>
+          {t("stm32.chooseBuds")}</button>}
+      </div>
     </>}
     {mode === "external" && <>
       <div className="row gap-sm">

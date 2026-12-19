@@ -4,6 +4,7 @@ import type { McpAppStatus, McpCommand } from "./mcpConfig";
 import type { Catalog, Project } from "./types";
 
 export interface Bridge {
+  chooseBuds?(title: string): Promise<string | null>;
   getConfig(): Promise<{
     port: number | null;
     token: string | null;
