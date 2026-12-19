@@ -1,0 +1,319 @@
+"""Independent STM32F103 controller console for DGUS UART displays."""
+import json
+import locale
+import os
+from pathlib import Path
+import time
+import tkinter as tk
+from tkinter import ttk
+
+from .. import __version__
+from ..formats.cfg import SUPPORTED_BAUDS
+from .controller_port import Controller, ports
+
+BG, PANEL, TEXT, MUTED = "#0b1220", "#162235", "#edf5ff", "#a6bad1"
+BLUE, GREEN, AMBER = "#38c4ff", "#61efb5", "#ffc26b"
+
+
+def translations():
+    lang = os.getenv("OPENDGUS_STM32_LANG") or locale.getlocale()[0] or "en"
+    lang = lang.lower()
+    code = "zh-CN" if lang.startswith(("zh", "chinese")) else "ro" if lang.startswith(("ro", "romanian")) else "en"
+    source = Path(__file__).resolve()
+    directory = source.parents[1] / "data/stm32/locales"
+    if not directory.exists():
+        directory = source.parents[3] / "app/src/locales"
+    strings = json.loads((directory / f"{code}.json").read_text(encoding="utf-8"))
+    return {**strings["stm32"], "clear": strings["run"]["clearLog"]}
+
+
+class Console:
+    def __init__(self, root, code=""):
+        self.root = root
+        self.auto = bool(code)
+        self.controller = None
+        self.next_poll = 0
+        self.labels = t = translations()
+        root.title(f"OpenDGUS · {t['title']}  {__version__}")
+        root.configure(bg=BG)
+        root.geometry("900x680")
+        root.minsize(790, 580)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        style = ttk.Style(root)
+        style.theme_use("clam")
+        style.configure(".", font=("TkDefaultFont", 10), padding=5)
+        style.configure("TButton", background="#273b56", foreground=TEXT, borderwidth=0, padding=(13, 7))
+        style.map("TButton", background=[("active", "#38536e")], foreground=[("disabled", MUTED)])
+        style.configure("Primary.TButton", background=BLUE, foreground=BG)
+        style.map("Primary.TButton", background=[("active", "#92dcff"), ("disabled", "#273b56")])
+        style.configure("TCheckbutton", background=PANEL, foreground=TEXT)
+        style.map("TCheckbutton", background=[("active", PANEL)])
+        style.configure("TEntry", fieldbackground=BG, foreground=TEXT, insertcolor=TEXT)
+        style.configure("TCombobox", fieldbackground=BG, foreground=TEXT, background="#273b56", arrowcolor=TEXT)
+        style.map("TCombobox", fieldbackground=[("readonly", BG)], foreground=[("readonly", TEXT)])
+        root.option_add("*TCombobox*Listbox.background", BG)
+        root.option_add("*TCombobox*Listbox.foreground", TEXT)
+
+        def row(parent, bg=PANEL, **opts):
+            frame = tk.Frame(parent, bg=bg)
+            frame.pack(fill="x", **opts)
+            return frame
+
+        def card():
+            return row(root, padx=16, pady=5)
+
+        def label(parent, text="", color=MUTED, **opts):
+            widget = tk.Label(parent, text=text, bg=parent["bg"], fg=color, anchor="w", **opts)
+            widget.pack(side="left", padx=6, pady=5)
+            return widget
+
+        def field(widget, expand=False):
+            widget.pack(side="left", padx=4, pady=4, expand=expand, fill="x" if expand else "none")
+            return widget
+
+        header = row(root, BG, padx=15, pady=(10, 4))
+        label(header, "STM32F103C8", BLUE, font=("Segoe UI", 16, "bold"))
+        label(header, "Cortex-M3   /   USART1   ⇄   DGUS UART2")
+        self.status = label(header, t["offline"], AMBER)
+        self.title = label(row(root, BG, padx=15), t["standaloneHint"], TEXT)
+        connection = card()
+        bar = row(connection, padx=7, pady=(6, 0))
+        self.mode = field(ttk.Combobox(bar, values=(t["serial"], t["virtual"]), width=19, state="readonly"))
+        self.mode.current(int(self.auto))
+        self.mode.bind("<<ComboboxSelected>>", lambda _: self.choose_mode())
+        self.port = field(ttk.Combobox(bar, width=20, state="readonly"), True)
+        self.refresh = field(ttk.Button(bar, text=t["refresh"], command=self.refresh_ports))
+        self.baud = field(ttk.Combobox(bar, values=SUPPORTED_BAUDS, width=9, state="readonly"))
+        self.baud.set("115200")
+        self.crc = tk.BooleanVar()
+        self.check = field(ttk.Checkbutton(bar, text="CRC16", variable=self.crc))
+        self.toggle = field(ttk.Button(bar, text=t["connect"], command=self.toggle_link, style="Primary.TButton"))
+        self.message = label(row(connection, padx=7), "", AMBER)
+
+        panel = card()
+        status = row(panel, padx=8, pady=4)
+        self.led = label(status, "●  PC13", MUTED, font=("Segoe UI", 11, "bold"))
+        self.stats = label(status, "ACK 0   RX 0")
+        self.last = label(status, "—", BLUE, font=("Consolas", 12, "bold"))
+        controls = row(panel, padx=8)
+        label(controls, t["variable"])
+        self.variable = field(ttk.Combobox(controls, state="readonly"), True)
+        self.variable.bind("<<ComboboxSelected>>", lambda _: self.select_variable())
+        label(controls, t["pageNumber"])
+        self.page = field(ttk.Combobox(controls, width=15))
+        self.jump = field(ttk.Button(controls, text=t["jump"], command=self.jump_page))
+
+        commands = row(panel, padx=8)
+        label(commands, "VP (HEX)")
+        self.address = tk.StringVar(value="0x5000")
+        field(ttk.Entry(commands, textvariable=self.address, width=10))
+        self.width = field(ttk.Combobox(commands, values=("16 bit", "32 bit"), width=7, state="readonly"))
+        self.width.current(0)
+        label(commands, t["value"])
+        self.value = tk.StringVar(value="1")
+        field(ttk.Entry(commands, textvariable=self.value, width=13), True)
+        self.write = field(ttk.Button(commands, text=t["write"], style="Primary.TButton", command=lambda: self.send(True)))
+        self.read = field(ttk.Button(commands, text=t["read"], command=self.send))
+        self.poll = tk.BooleanVar()
+        self.repeat = field(ttk.Checkbutton(row(panel, padx=8, pady=(0, 6)), text=t["poll"], variable=self.poll))
+        self.address.trace_add("write", self.sync_type)
+
+        monitor = row(root, BG, padx=14)
+        label(monitor, t["monitor"], TEXT)
+        label(monitor, t["directions"])
+        ttk.Button(monitor, text=t["clear"], command=self.clear).pack(side="right")
+        self.log = tk.Text(root, bg="#080e19", fg=TEXT, font=("Consolas", 10), wrap="char",
+                           relief="flat", state="disabled", height=6, padx=10, pady=8)
+        self.log.pack(fill="both", expand=True, padx=16, pady=(5, 14))
+        for name, color in dict(TX=BLUE, RX=GREEN, UP=AMBER, ERR="#ff8692").items():
+            self.log.tag_configure(name, foreground=color)
+        self.choose_mode()
+        self.set_connected(False)
+        if self.auto:
+            self.port.set(code)
+            root.after_idle(self.toggle_link)
+        root.after(15, self.tick)
+
+    def refresh_ports(self):
+        devices = ports()
+        self.port.configure(values=list(devices))
+        if self.port.get() not in devices:
+            self.port.set("")
+        self.message.configure(text="" if devices else self.labels["noPorts"])
+
+    def choose_mode(self):
+        self.port.set("")
+        self.port.configure(values=[])
+        virtual = self.mode.current() == 1
+        self.port.configure(state="normal" if virtual else "readonly")
+        for widget in (self.refresh, self.check, self.baud):
+            widget.configure(state="disabled" if virtual else "readonly" if widget == self.baud else "normal")
+        if virtual:
+            self.message.configure(text=self.labels["code"])
+        else:
+            self.refresh_ports()
+
+    def set_connected(self, connected):
+        t = self.labels
+        self.status.configure(text=t["online" if connected else "offline"], fg=GREEN if connected else AMBER)
+        self.toggle.configure(text=t["disconnect" if connected else "connect"])
+        self.mode.configure(state="disabled" if connected else "readonly")
+        for widget in (self.write, self.read, self.repeat, self.jump):
+            widget.configure(state="normal" if connected else "disabled")
+        self.variable.configure(state="readonly" if connected else "disabled")
+        if connected:
+            for widget in (self.port, self.baud, self.check, self.refresh):
+                widget.configure(state="disabled")
+        else:
+            self.poll.set(False)
+            self.title.configure(text=t["standaloneHint"])
+            self.variable.configure(values=[t["manual"]])
+            self.variable.current(0)
+            self.page.configure(values=[])
+            self.page.set("0")
+            self.width.configure(state="readonly")
+
+    def toggle_link(self):
+        if self.controller:
+            self.disconnect()
+            return
+        try:
+            if self.mode.current() == 1:
+                self.controller = Controller.pair(self.port.get())
+                self.port.set("127.0.0.1")
+            else:
+                self.controller = Controller.physical(self.port.get(), int(self.baud.get()), self.crc.get())
+        except (ValueError, OSError, KeyError) as exc:
+            self.message.configure(text=str(exc))
+            if self.auto:
+                self.root.after(2000, self.close)
+            return
+        info = self.controller.info
+        self.set_connected(True)
+        self.clear()
+        self.title.configure(text=f"{info['project']}    ·    {info['baud']}   8N1    ·    CRC16 {'ON' if info['crc'] else 'OFF'}")
+        self.baud.set(str(info["baud"]))
+        self.crc.set(info["crc"])
+        self.message.configure(text="" if info["upload"] else self.labels["noUpload"])
+        self.variable.configure(values=[self.labels["manual"]] + [
+            f"{v['name']}   0x{v['vp']:04X}   {v['type']}" for v in info["variables"]])
+        self.variable.current(1 if info["variables"] else 0)
+        self.select_variable()
+        pages = [f"{p['id']}  {p['name']}" for p in info["pages"]]
+        self.page.configure(values=pages)
+        self.page.set(pages[0] if pages else "0")
+        self.update_state()
+
+    def select_variable(self):
+        index = self.variable.current()
+        if index > 0:
+            vp = self.controller.info["variables"][index - 1]["vp"]
+            self.address.set(f"0x{vp:04X}")
+        else:
+            self.address.set("0x5000" if not self.controller.variables else "")
+
+    def sync_type(self, *_):
+        self.poll.set(False)
+        if not self.controller:
+            return
+        try:
+            vp = int(self.address.get(), 16)
+        except ValueError:
+            vp = -1
+        mapping = self.controller.variables
+        self.variable.current(list(mapping).index(vp) + 1 if vp in mapping else 0)
+        self.width.configure(state="disabled" if vp in mapping else "readonly")
+        if vp in mapping:
+            self.width.current(int(mapping[vp]["type"].endswith("32")))
+
+    def jump_page(self):
+        try:
+            n = int(self.page.get().split()[0])
+            if not 0 <= n <= 65535:
+                raise ValueError
+        except (ValueError, IndexError):
+            self.message.configure(text=self.labels["pageNumber"])
+            return
+        self.send(page=n)
+
+    def send(self, write=False, page=None):
+        if not self.controller:
+            return
+        try:
+            if page is not None:
+                raw = self.controller.send("0084", 32, hex(0x5a010000 + page))
+            else:
+                raw = self.controller.send(self.address.get(), 16 * (self.width.current() + 1),
+                                           self.value.get() if write else None)
+            self.record("TX", raw)
+            self.message.configure(text="" if self.controller.info["upload"] else self.labels["noUpload"])
+        except ValueError:
+            self.poll.set(False)
+            self.message.configure(text=self.labels["invalid"])
+        except OSError as exc:
+            self.disconnect(str(exc))
+
+    def clear(self):
+        self.log.configure(state="normal")
+        self.log.delete("1.0", "end")
+        self.log.configure(state="disabled")
+
+    def record(self, direction, raw):
+        self.log.configure(state="normal")
+        self.log.insert("1.0", f"{time.strftime('%H:%M:%S')}   {direction:<4} {raw.hex(' ').upper()}\n", direction)
+        self.log.delete("301.0", "end")
+        self.log.configure(state="disabled")
+
+    def update_state(self):
+        state = self.controller.board.state()
+        self.led.configure(fg=GREEN if state["led"] else MUTED)
+        self.stats.configure(text=f"ACK {state['ack']}    RX {state['received']}    ERR {self.controller.errors}")
+        vp, value = state["vp"], state["value"]
+        var = self.controller.variables.get(vp, {})
+        kind = var.get("type", "")
+        if kind.startswith("int") and value >= 1 << (int(kind[3:]) - 1):
+            value -= 1 << int(kind[3:])
+        self.last.configure(text=f"{var.get('name', '')}  0x{vp:04X} = {value}" if state["received"] else "—")
+
+    def tick(self):
+        if self.controller:
+            try:
+                frames = self.controller.receive()
+                for direction, raw in frames:
+                    self.record(direction, raw)
+                if frames:
+                    self.update_state()
+                if self.poll.get() and time.monotonic() >= self.next_poll:
+                    self.next_poll = time.monotonic() + 0.5
+                    self.send()
+            except (OSError, EOFError) as exc:
+                self.disconnect(str(exc) or self.labels["lost"])
+        if self.root.winfo_exists():
+            self.root.after(15 if self.controller else 150, self.tick)
+
+    def disconnect(self, message=""):
+        if self.controller:
+            self.controller.close()
+            self.controller = None
+        if self.auto:
+            self.root.after_idle(self.close)
+            return
+        self.set_connected(False)
+        self.choose_mode()
+        if message:
+            self.message.configure(text=message)
+
+    def close(self):
+        if self.controller:
+            self.controller.close()
+        self.root.destroy()
+
+
+def main():
+    root = tk.Tk()
+    Console(root, os.environ.pop("OPENDGUS_STM32_PAIR", ""))
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

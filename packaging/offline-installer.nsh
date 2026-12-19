@@ -1,6 +1,8 @@
 ; electron-builder's detached package target can verify and install a local archive.
 ; Validate it before the install section can remove the previous version.
 ; The configured URL uses an unsupported scheme so there is no download fallback.
+!define OPENDGUS_OFFLINE
+!include "${__FILEDIR__}\installer.nsh"
 !ifndef BUILD_UNINSTALLER
   !macro customHeader
     LangString OfflineMissing 1033 "Extract the full OpenDGUS ZIP and keep ${APP_64_NAME} next to this setup program."
@@ -41,6 +43,7 @@
   !macroend
 
   !macro customInstall
+    !insertmacro controllerShortcut
     ; The detached installer moves the archive into its update cache. Keep the
     ; offline pair reusable without copying the archive again on the same volume.
     SetShellVarContext current

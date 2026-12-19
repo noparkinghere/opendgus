@@ -2,7 +2,7 @@
 // hold_ms), the side table shows the variables and lets you write them as the MCU would.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { bridge } from "../lib/api";
+import { RunDevice } from "./RunDevice";
 import { Change, fitSize, holdMs, parseCaption, parseTapScript, parseVarValue, toDevice } from "../lib/emulator";
 import type { Project, Standby } from "../lib/types";
 import { useStore } from "../store";
@@ -96,9 +96,10 @@ export function RunView() {
   const show = (shot: Shot) => setImage(`data:image/png;base64,${shot.image}`);
 
   // Coalesce UART writes while a frame is being rendered. Keep touches in the same queue.
+  const refreshUART = useRef<() => void>(() => {});
   useEffect(() => {
     if (status !== "ready") return;
-    const channel = new BroadcastChannel(`stm32-${api.port}`);
+    const channel = window.opendgus ? null : new BroadcastChannel(`stm32-${api.port}`);
     let active = true;
     let pending = false;
     let rendering = false;
@@ -122,11 +123,12 @@ export function RunView() {
         }
       });
     };
-    channel.onmessage = refresh;
+    refreshUART.current = refresh;
+    if (channel) channel.onmessage = refresh;
     return () => {
       active = false;
-      channel.close();
-      bridge.stm32Window(false);
+      channel?.close();
+      refreshUART.current = () => {};
     };
   }, [status, api]);
 
@@ -404,8 +406,7 @@ export function RunView() {
         </div>
       </div>
       <aside className="run-side">
-        <button className="btn primary" style={{ margin: "12px 12px 0" }} disabled={status !== "ready"}
-          onClick={() => bridge.stm32Window(true)}><Icon name="chip" size={16} /> {t("stm32.title")}</button>
+        {status === "ready" && <RunDevice api={api} onWrite={() => refreshUART.current()} />}
         <div className="section-head">{t("run.variables")}<span className="muted">{numericVars.length}</span></div>
         <p className="muted small run-note">{t("run.varHint")}</p>
         <div className="run-vars">

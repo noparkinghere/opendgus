@@ -470,6 +470,18 @@
     "radius": "Rază colțuri"
   },
   "stm32": {
+    "device": "Dispozitiv simulat",
+    "touch": "Doar atingere · fără MCU",
+    "hardware": "Placă reală · MCU extern",
+    "pairOpen": "Asociază aplicația STM32 deschisă",
+    "code": "Cod de asociere (60 secunde)",
+    "codeHint": "Alege UART virtual în simulator și introdu codul.",
+    "serial": "Port serial",
+    "invalid": "Introdu o adresă VP și o valoare valide.",
+    "pageNumber": "Pagină",
+    "standaloneHint": "Selectează portul ecranului sau introdu un cod din OpenDGUS.",
+    "noPorts": "Niciun port serial disponibil",
+    "touchHint": "Folosește ecranul fără a deschide un port serial.",
     "title": "Simulator serial STM32",
     "mode": "Mod serial",
     "virtual": "UART virtual integrat",

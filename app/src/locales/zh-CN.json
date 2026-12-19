@@ -501,6 +501,18 @@
     "radius": "圆角半径"
   },
   "stm32": {
+    "device": "仿真设备",
+    "touch": "无下位机 · 触摸交互",
+    "hardware": "真机仿真 · 外接串口",
+    "pairOpen": "配对已打开的 STM32",
+    "code": "配对码（60 秒内有效）",
+    "codeHint": "在独立程序中选择虚拟串口并输入配对码。",
+    "serial": "串口",
+    "invalid": "请输入有效的 VP 地址和数值。",
+    "pageNumber": "页码",
+    "standaloneHint": "手动打开时可选择串口连接液晶屏，或输入主软件提供的配对码。",
+    "noPorts": "暂无可用串口",
+    "touchHint": "仅触摸交互，不占用串口。",
     "title": "STM32 串口仿真",
     "mode": "串口模式",
     "virtual": "内置虚拟串口",

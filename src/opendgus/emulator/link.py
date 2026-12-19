@@ -3,6 +3,7 @@ import asyncio
 from contextlib import ExitStack
 
 from fastapi import WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocketState
 
 from ..tools import core as T
 from .uart import DisplayUART, VirtualWire
@@ -39,6 +40,13 @@ class Link:
         if mode != "external":
             from .stm32 import STM32
             self.board = STM32(self.baud, self.uart.crc)
+        return self.description()
+
+    @property
+    def pending(self):
+        return bool(self.screen_port or self.to_screen.pending or self.to_mcu.pending)
+
+    def description(self):
         return dict(type="ready", baud=self.baud, crc=self.uart.crc, upload=self.uart.dev.auto_upload,
                     variables=[dict(name=v.name, vp=self.uart.dev.variables[v.name], type=v.type)
                                for v in self.project.variables if v.type != "text"], project=self.project.name,
@@ -74,9 +82,11 @@ class Link:
         for direction, raw in replies:
             (self.screen_port or self.to_mcu).write(raw)
             frames.append((direction, raw.hex(" ")))
-        received = self.mcu_port.read(1024) if self.mcu_port else self.to_mcu.read()
-        if received and self.board:
-            self.board.service(rx=received)
+        received = b""
+        if self.board:
+            received = self.mcu_port.read(1024) if self.mcu_port else self.to_mcu.read()
+            if received:
+                self.board.service(rx=received)
         if frames or received or errors != self.uart.errors:
             return dict(type="traffic", frames=frames, dirty=dirty, errors=self.uart.errors,
                         board=self.board.state() if self.board else None)
@@ -86,13 +96,18 @@ async def serve(socket: WebSocket):
     link = None
     try:
         config = await socket.receive_json()
+        if config.get("mode") in ("desktop", "manual"):
+            from .desktop import serve_desktop
+            await serve_desktop(socket, **config)
+            if socket.client_state == WebSocketState.CONNECTED:
+                await socket.close()
+            return
         link = await asyncio.to_thread(Link)
         await socket.send_json(await asyncio.to_thread(link.connect, **config))
         while True:
             # Keep the event loop responsive even when a physical port stalls.
-            busy = link.screen_port or link.to_screen.pending or link.to_mcu.pending
             try:
-                command = await asyncio.wait_for(socket.receive_json(), 0.01 if busy else 0.05)
+                command = await asyncio.wait_for(socket.receive_json(), 0.01 if link.pending else 0.05)
             except asyncio.TimeoutError:
                 command = None
             event = await asyncio.to_thread(link.step, command)
@@ -101,8 +116,9 @@ async def serve(socket: WebSocket):
     except WebSocketDisconnect:
         pass
     except Exception as exc:
-        await socket.send_json(dict(type="error", message=str(exc)))
-        await socket.close(code=1011)
+        if socket.client_state == WebSocketState.CONNECTED:
+            await socket.send_json(dict(type="error", message=str(exc)))
+            await socket.close(code=1011)
     finally:
         if link:
             link.ports.close()

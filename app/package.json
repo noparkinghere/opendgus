@@ -13,12 +13,13 @@
     "build:renderer": "vite build",
     "build:electron": "tsc -p tsconfig.electron.json",
     "start": "electron .",
+    "dist:stm32": "node scripts/dist-backend.mjs --stm32",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
     "dist": "npm run dist:backend && npm run dist:app",
     "dist:backend": "node scripts/dist-backend.mjs",
-    "dist:app": "npm run build && electron-builder --publish never"
+    "dist:app": "npm run dist:stm32 && npm run build && electron-builder --publish never"
   },
   "dependencies": {
     "i18next": "26.4.2",
@@ -55,6 +56,10 @@
     ],
     "extraResources": [
       {
+        "from": "../packaging/dist/STM32",
+        "to": "STM32"
+      },
+      {
         "from": "../packaging/dist/opendgus-backend",
         "to": "backend",
         "filter": [
@@ -89,6 +94,7 @@
       "legalTrademarks": "OpenDGUS"
     },
     "nsis": {
+      "include": "../packaging/installer.nsh",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,

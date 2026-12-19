@@ -76,11 +76,11 @@ page, looks at the result and corrects itself. Every change can be undone with `
 Press **Run** to try the UI: tap buttons, drag sliders, change variables the way your MCU would, and read the log
 of frames the display would send on its UART.
 
-Open **Run → STM32 serial simulator** for an independent controller window. The included STM32F103C8
-demo firmware exchanges DGUS frames with the running display over a virtual UART. Select a variable,
-write a value, read it back, or tap an upload-enabled control to drive the simulated PC13 LED.
-Disconnect to switch to a linked pair of system serial ports or to connect an external MCU to the
-emulated display. See the [serial simulator guide](docs/reference/stm32.md) for modes, limits and tests.
+In **Run → Simulation device**, choose touch only, the STM32 simulator, or an external MCU.
+The STM32 option launches a separate program and pairs it with the simulated display over a
+temporary virtual UART. Close the controller to return to touch only. You can also launch
+`OpenDGUS-STM32.exe` independently and select a serial port to operate a physical DGUS display.
+See the [serial simulator guide](docs/reference/stm32.md) for manual pairing, examples and limits.
 
 ## Getting started
 

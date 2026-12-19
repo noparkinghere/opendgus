@@ -534,7 +534,12 @@ textarea { resize: vertical; }
 .run-error .error-pre { max-width: none; }
 .run-side { width: 300px; flex: none; border-left: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
 .run-note { margin: -2px 14px 6px; }
-.run-vars { overflow: auto; max-height: 46%; padding: 0 8px 10px; display: flex; flex-direction: column; gap: 2px; border-bottom: 1px solid var(--border); flex: none; }
+.run-device { display: grid; gap: 7px; padding: 12px; border-bottom: 1px solid var(--border); overflow: auto; flex: none; max-height: 45%; }
+.run-device select, .run-device input { width: 100%; min-width: 0; }
+.run-device .link { justify-self: start; }
+.run-device [role=alert] { color: var(--warn); overflow-wrap: anywhere; user-select: text; }
+.run-device pre { max-height: 100px; overflow: auto; white-space: pre-wrap; font-size: 11px; user-select: text; }
+.run-vars { overflow: auto; max-height: 46%; padding: 0 8px 10px; display: flex; flex-direction: column; gap: 2px; border-bottom: 1px solid var(--border); }
 .var-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 92px; gap: 8px; align-items: center; padding: 2px 4px 2px 6px; border-radius: 6px; }
 .var-row:hover { background: var(--panel-2); }
 .var-name { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

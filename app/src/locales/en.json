@@ -482,6 +482,18 @@
     "radius": "Corner radius"
   },
   "stm32": {
+    "device": "Simulation device",
+    "touch": "Touch only · no MCU",
+    "hardware": "Hardware · external MCU",
+    "pairOpen": "Pair an open STM32 app",
+    "code": "Pairing code (60 seconds)",
+    "codeHint": "Select virtual UART in the controller and enter this code.",
+    "serial": "Serial port",
+    "invalid": "Enter a valid VP and value.",
+    "pageNumber": "Page",
+    "standaloneHint": "Select a port for a display, or enter a pairing code from OpenDGUS.",
+    "noPorts": "No serial ports found",
+    "touchHint": "Use touch controls without opening a serial port.",
     "title": "STM32 serial simulator",
     "mode": "Serial mode",
     "virtual": "Built-in virtual UART",

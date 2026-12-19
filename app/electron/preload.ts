@@ -2,7 +2,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 const api = {
-  stm32Window: (open: boolean) => ipcRenderer.send("stm32:window", open),
   getConfig: () => ipcRenderer.invoke("config:get"),
   openFolder: (opts?: { title?: string; create?: boolean }) => ipcRenderer.invoke("dialog:openFolder", opts),
   openImage: (title?: string) => ipcRenderer.invoke("dialog:openImage", title),

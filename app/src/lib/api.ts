@@ -4,7 +4,6 @@ import type { McpAppStatus, McpCommand } from "./mcpConfig";
 import type { Catalog, Project } from "./types";
 
 export interface Bridge {
-  stm32Window(open: boolean): void;
   getConfig(): Promise<{
     port: number | null;
     token: string | null;
@@ -51,16 +50,9 @@ declare global {
 /** Browser fallback (plain `vite` without Electron): talk to a backend given by ?port=&token= in the URL.
  *  Settings go to localStorage; secrets stay in memory only (no safe place to keep them in a browser). */
 function browserBridge(): Bridge {
-  let stm32: Window | null = null;
   const q = new URLSearchParams(location.search);
   const secrets = new Map<string, string>();
   return {
-    stm32Window: (open) => {
-      if (open) {
-        stm32 = window.open(location.pathname + location.search + "#stm32", "stm32", "width=870,height=740");
-        stm32?.focus();
-      } else stm32?.close();
-    },
     getConfig: async () => ({
       port: q.get("port") ? Number(q.get("port")) : null,
       token: q.get("token"),

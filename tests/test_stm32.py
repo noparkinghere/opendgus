@@ -1,10 +1,15 @@
 """Run the compiled controller firmware, display UART and desktop transport together."""
+import socket
+import sys
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from opendgus.data.controllers.python.opendgus import DGUS, frame, words
 from opendgus.emulator import Device
+from opendgus.emulator.controller_port import Controller, parse_command
 from opendgus.emulator.link import Link
 from opendgus.emulator.stm32 import STM32, USART1
 from opendgus.emulator.uart import DisplayUART, VirtualWire
@@ -132,6 +137,119 @@ def test_controller_updates_lcd_and_live_standby(project):
     assert lcd.read(0x31) == [0x5A64]
     assert dev.ms == initial_ms and uart.errors == 0
     assert T.SESSION.load().display == project.display
+
+
+def test_independent_controller_manual_pair_and_release(project):
+    with TestClient(create_app("test")) as client:
+        with client.websocket_connect("/ws/stm32?token=test") as ws:
+            ws.send_json({"mode": "manual"})
+            code = ws.receive_json()["code"]
+            port = int(code.split("-")[0])
+            with socket.create_connection(("127.0.0.1", port), timeout=2) as invalid:
+                invalid.sendall(b"x" * 16)
+                assert invalid.recv(1) == b""
+            console = Controller.pair(code)
+            try:
+                assert ws.receive_json() == console.info
+                assert console.info["crc"] and console.info["baud"] == 115200
+                assert console.send("5001", 16, "1") == frame(0x82, words(0x5001, 1), True)
+                assert ws.receive_json()["dirty"]
+                assert T._emu().var("dev1") == 1
+                console.send("5001", 16)
+                touch = next(c for c in project.pages[0].controls if c.var == "dev1")
+                assert ws.receive_json()["frames"][-1][0] == "RX"
+                T.emulator_tap(touch.x + 10, touch.y + 10)
+                assert ws.receive_json()["frames"][-1][0] == "UP"
+                events = []
+                end = time.monotonic() + 3
+                while len(events) < 3 and time.monotonic() < end:
+                    events.extend(console.receive())
+                    time.sleep(0.01)
+                assert [d for d, _ in events] == ["RX", "RX", "UP"]
+                assert console.board.state() == dict(received=2, ack=1, vp=0x5001, value=0, led=False)
+            finally:
+                console.close()
+            assert ws.receive()["type"] == "websocket.close"
+        with pytest.raises(OSError):
+            socket.create_connection(("127.0.0.1", port), timeout=0.1)
+        with client.websocket_connect("/ws/stm32?token=test") as ws:
+            ws.send_json({"mode": "manual"})
+            assert ws.receive_json()["code"] != code
+
+
+def test_automatic_controller_process_stops_with_run(project, monkeypatch, tmp_path):
+    """Exercise the real subprocess boundary without needing a desktop or a serial driver."""
+    from opendgus.emulator import desktop
+
+    ended = tmp_path / "closed"
+    program = """
+import os, pathlib, sys
+from opendgus.emulator.controller_port import Controller
+c = Controller.pair(os.environ["OPENDGUS_STM32_PAIR"])
+c.send("5001", 16, "1")
+while c.port.recv(1024):
+    pass
+c.close()
+pathlib.Path(sys.argv[1]).touch()
+"""
+    monkeypatch.setattr(desktop, "launch_command", lambda: [sys.executable, "-c", program, str(ended)])
+    with TestClient(create_app("test")) as client:
+        with client.websocket_connect("/ws/stm32?token=test") as ws:
+            ws.send_json({"mode": "desktop"})
+            assert ws.receive_json()["type"] == "ready"
+            assert ws.receive_json()["dirty"] and T._emu().var("dev1") == 1
+            ws.close()
+            end = time.monotonic() + 3
+            while not ended.exists() and time.monotonic() < end:
+                time.sleep(0.02)
+        assert ended.exists()
+
+
+def test_standalone_port_without_project(monkeypatch):
+    import serial
+    from opendgus.emulator import controller_port
+
+    class Port:
+        closed = False
+        data = bytearray()
+
+        def write(self, data):
+            self.sent = data
+            return len(data)
+
+        def read(self, size):
+            data, self.data = self.data, bytearray()
+            return data
+
+        def close(self):
+            self.closed = True
+
+    port = Port()
+    monkeypatch.setattr(controller_port, "ports", lambda: {"COM7": "test"})
+    monkeypatch.setattr(serial, "Serial", lambda *args, **kwargs: port)
+    with pytest.raises(ValueError):
+        Controller.physical("COM8", 9600, True)
+    console = Controller.physical("COM7", 9600, True)
+    try:
+        console.send("0x84", 32, "0x5a010001")
+        assert port.sent == frame(0x82, words(0x84, 0x5a01, 1), True)
+        console.send("5001", 16)
+        assert port.sent == frame(0x83, words(0x5001) + b"\x01", True)
+        reply = frame(0x83, words(0x5001) + b"\x01\x00\x01", True)
+        port.data.extend(reply[:4])
+        assert console.receive() == []
+        port.data.extend(reply[4:] + reply[:-1] + bytes([reply[-1] ^ 1]))
+        assert [d for d, _ in console.receive()] == ["RX", "ERR"]
+        assert console.board.state()["led"] and console.errors == 1
+    finally:
+        console.close()
+    assert port.closed
+    assert parse_command("5000", 16, "-123456789", "int32") == (0x82, 0x5000, -123456789, 2)
+    assert parse_command("5000", 16, "65535", "bits")[-1] == 1
+    for addr, width, value, kind in [("ffff", 32, "1", ""), ("5000", 16, "65536", ""),
+                                     ("5000", 16, "-1", "uint16"), ("0x", 16, "0", "")]:
+        with pytest.raises(ValueError):
+            parse_command(addr, width, value, kind)
 
 
 def test_burst_across_display_bauds(project, monkeypatch):

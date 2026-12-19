@@ -43,7 +43,6 @@ let backendError: string | null = null;
 let mcp: McpCommand | null = null;
 let sidecarDir: string | null = null;
 let win: BrowserWindow | null = null;
-let stm32: BrowserWindow | null = null;
 
 // ------------------------------------------------------------------ recent projects
 
@@ -138,29 +137,6 @@ function deleteSecret(name: string) {
 
 // ------------------------------------------------------------------ window
 
-function openStm32() {
-  if (stm32) {
-    if (stm32.isMinimized()) stm32.restore();
-    stm32.focus();
-    return;
-  }
-  const child = new BrowserWindow({
-    width: 870, height: 740, minWidth: 740, minHeight: 630,
-    title: "OpenDGUS · STM32", backgroundColor: "#0b0f17", show: false,
-    webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
-      contextIsolation: true, nodeIntegration: false, sandbox: true,
-    },
-  });
-  stm32 = child;
-  child.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  child.once("ready-to-show", () => child.show());
-  child.on("closed", () => { stm32 = null; });
-  const devUrl = process.env.VITE_DEV_SERVER_URL;
-  if (devUrl) void child.loadURL(devUrl + "#stm32");
-  else void child.loadFile(path.join(__dirname, "..", "dist", "index.html"), { hash: "stm32" });
-}
-
 function createWindow() {
   win = new BrowserWindow({
     width: cli.smokeOut ? 1440 : 1400,
@@ -199,10 +175,7 @@ function createWindow() {
   const devUrl = process.env.VITE_DEV_SERVER_URL;
   if (devUrl) win.loadURL(devUrl);
   else win.loadFile(path.join(__dirname, "..", "dist", "index.html"));
-  win.webContents.on("did-start-loading", () => stm32?.destroy());
-  win.webContents.on("render-process-gone", () => stm32?.destroy());
   win.on("closed", () => {
-    stm32?.destroy();
     win = null;
   });
 }
@@ -235,11 +208,6 @@ async function smokeCapture(reason: string) {
 // ------------------------------------------------------------------ IPC
 
 function registerIpc(backendReady: Promise<void>) {
-  ipcMain.on("stm32:window", (event, open: boolean) => {
-    if (event.sender !== win?.webContents) return;
-    if (open) openStm32();
-    else stm32?.destroy();
-  });
   ipcMain.handle("config:get", async () => {
     await backendReady;
     return {
