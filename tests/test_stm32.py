@@ -3,7 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from opendgus.data.controllers.python.opendgus import frame, words
+from opendgus.data.controllers.python.opendgus import DGUS, frame, words
 from opendgus.emulator import Device
 from opendgus.emulator.link import Link
 from opendgus.emulator.stm32 import STM32, USART1
@@ -87,6 +87,51 @@ def project(tmp_path, monkeypatch):
     p.save(tmp_path)
     T.emulator_start()
     return T._EMU["project"]
+
+
+def test_controller_updates_lcd_and_live_standby(project):
+    """Use the shipped controller driver, including its single-byte brightness writes."""
+    dev = T._emu()
+    uart = DisplayUART(dev)
+    rx = bytearray()
+
+    class Port:
+        def write(self, data):
+            for _, reply, _ in uart.feed(data):
+                rx.extend(reply)
+
+        def any(self):
+            return len(rx)
+
+        def read(self, n):
+            data = rx[:n]
+            del rx[:n]
+            return data
+
+    lcd = DGUS(Port(), crc=True)
+    lcd.set_page(1)
+    assert lcd.get_page() == 1
+    before = dev.render().tobytes()
+    vp = dev.variables["temperature"]
+    lcd.write(vp, 235)
+    assert lcd.read(vp) == [235]
+    assert dev.render().tobytes() != before
+    lcd.set_brightness(35)
+    assert lcd.read(0x31) == [0x5A23]
+    lcd.set_standby(True, level=20, seconds=1, normal=80)
+    assert T.emulator_state()["standby"] == {"enabled": True, "level": 20, "timeout_s": 1, "normal": 80}
+    initial_ms = dev.ms
+    with TestClient(create_app("test"), headers={"X-OpenDGUS-Token": "test"}) as client:
+        for idle_ms, expected in [(999, 80), (1000, 20), (0, 80)]:
+            res = client.post("/api/emulator/idle", json={"idle_ms": idle_ms})
+            assert res.json() == {"backlight": expected, "dimmed": expected == 20}
+            assert lcd.read(0x31) == [0x5A00 | expected]
+        assert client.post("/api/emulator/idle", json={"idle_ms": -1}).status_code == 422
+    lcd.set_standby(False)
+    assert not T.emulator_state()["standby"]["enabled"]
+    assert lcd.read(0x31) == [0x5A64]
+    assert dev.ms == initial_ms and uart.errors == 0
+    assert T.SESSION.load().display == project.display
 
 
 def test_burst_across_display_bauds(project, monkeypatch):

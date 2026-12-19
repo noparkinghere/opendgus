@@ -658,7 +658,10 @@ def emulator_set_page(page: int, scale: float = 0.5) -> ToolImage:
 def emulator_state() -> dict:
     """Current emulator state: page, all variables, and the UART frames the display has sent."""
     dev = _emu()
-    return {**dev.state(), "variables": _emu_vars(dev)}
+    enabled, normal, level, timeout = dev.standby_config()
+    return {**dev.state(), "variables": _emu_vars(dev),
+            "standby": {"enabled": enabled and timeout > 0, "level": level, "timeout_s": timeout / 1000,
+                        "normal": normal if enabled else dev.brightness}}
 
 
 # ======================================================================= controller code (MCU side)

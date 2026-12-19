@@ -10,6 +10,7 @@ API
   GET  /api/tools                         tool list with JSON schemas
   POST /api/tools/{name}                  call a tool with a JSON object of arguments
   GET  /api/device/progress               progress of a running device_upload (phase, done/total bytes, file)
+  POST /api/emulator/idle                 synchronize the desktop panel's standby timer
   GET  /api/project                       current project JSON (+ folder)
   PUT  /api/project                       replace the project (validated, saved atomically)
   GET  /api/catalog                       widgets, DGUS controls, element schema, theme tokens, profiles, templates
@@ -92,6 +93,17 @@ def create_app(token: str = TOKEN) -> FastAPI:
         except (T.ToolError, KeyError, ValueError, ValidationError, TypeError) as e:
             msg = e.args[0] if isinstance(e, KeyError) and e.args else str(e)
             return JSONResponse({"ok": False, "error": str(msg)}, status_code=400)
+
+    @app.post("/api/emulator/idle")
+    def panel_idle(idle_ms: int = Body(embed=True, ge=0)):
+        # Run mode measures wall time. Keep animations and the RTC on deterministic virtual time.
+        with T.EMU_LOCK:
+            try:
+                dev = T._emu()
+            except T.ToolError as e:
+                raise HTTPException(409, str(e)) from e
+            dev.last_touch_ms = dev.ms - idle_ms
+            return {"backlight": dev.backlight(), "dimmed": dev.dimmed()}
 
     @app.get("/api/device/progress")
     async def device_progress():

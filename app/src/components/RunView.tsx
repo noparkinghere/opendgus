@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { bridge } from "../lib/api";
 import { Change, fitSize, holdMs, parseCaption, parseTapScript, parseVarValue, toDevice } from "../lib/emulator";
-import type { Project } from "../lib/types";
+import type { Project, Standby } from "../lib/types";
 import { useStore } from "../store";
 import { Icon } from "./Icons";
 
@@ -12,6 +12,8 @@ interface Shot {
   image: string;
   caption?: string;
 }
+
+type Panel = Standby & { normal: number };
 
 interface LogEntry {
   key: number;
@@ -46,7 +48,7 @@ export function RunView() {
   const [error, setError] = useState<string | null>(null);
   const [image, setImage] = useState<string | null>(null);
   const [page, setPage] = useState<number | null>(null);
-  const [brightness, setBrightness] = useState<number | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(null);
   const [vars, setVars] = useState<Record<string, unknown>>({});
   const [log, setLog] = useState<LogEntry[]>([]);
   const [busy, setBusy] = useState(false);
@@ -57,7 +59,7 @@ export function RunView() {
   const imgRef = useRef<HTMLImageElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   // idle simulation in real time: auto-dim (the display) and the screensaver (what the controller does)
-  const lastTouch = useRef(performance.now());
+  const [lastTouch, setLastTouch] = useState(() => performance.now());
   const saverFrom = useRef<number | null>(null);
   const [idleS, setIdleS] = useState(0);
   const [simController, setSimController] = useState(true);
@@ -84,10 +86,10 @@ export function RunView() {
   };
 
   const refreshState = async () => {
-    const st = await runTool<{ page: number; variables: Record<string, unknown>; backlight: number; dimmed: boolean }>("emulator_state");
+    const st = await runTool<{ page: number; variables: Record<string, unknown>; standby: Panel }>("emulator_state");
     if (!alive.current) return;
     setVars(st.variables ?? {});
-    if (!st.dimmed) setBrightness(st.backlight);
+    setPanel(st.standby);
     if (typeof st.page === "number") setPage(st.page);
   };
 
@@ -128,13 +130,30 @@ export function RunView() {
     };
   }, [status, api]);
 
-  const sb = project.display.standby;
+  // The MCU can change VP 0x0080/0x0082 without changing the saved design.
+  const sb = panel ?? project.display.standby;
   const ss = project.screensaver;
   const saverReady = !!ss?.enabled && ss.page !== null && simController;
   const onSaver = saverReady && page === ss!.page;
   const dimmed = !!sb?.enabled && idleS >= sb.timeout_s;
   const backlight = onSaver && ss!.brightness !== null ? Math.min(ss!.brightness, dimmed ? sb!.level : 100)
-    : dimmed ? sb!.level : brightness ?? project.display.backlight ?? 100;
+    : dimmed ? sb!.level : panel?.normal ?? project.display.backlight ?? 100;
+
+  // Keep the UART brightness register in step with the desktop's idle/wake transitions.
+  const wasDimmed = useRef(false);
+  useEffect(() => {
+    if (status !== "ready" || (!wasDimmed.current && !dimmed)) return;
+    wasDimmed.current = dimmed;
+    const idleMs = dimmed ? Math.round(idleS * 1000) : 0;
+    void enqueue(async () => {
+      if (!alive.current) return;
+      try {
+        await api.setPanelIdle(idleMs);
+      } catch (e) {
+        if (alive.current) addLog(runError(e), undefined, undefined, true);
+      }
+    });
+  }, [api, status, dimmed, sb?.timeout_s]);
 
   const goPage = (n: number, text: string) => enqueue(async () => {
     if (!alive.current) return;
@@ -148,11 +167,21 @@ export function RunView() {
     }
   });
 
+  const setIdle = (seconds = 0) => {
+    setLastTouch(performance.now() - seconds * 1000);
+    setIdleS(seconds);
+  };
+  // Wake the renderer only at a pending deadline. A held touch keeps the panel awake.
+  const dimAfter = sb?.enabled ? sb.timeout_s : 0;
+  const saverAfter = saverReady ? ss!.timeout_s : 0;
   useEffect(() => {
-    if (status !== "ready") return;
-    const id = setInterval(() => setIdleS(Math.floor((performance.now() - lastTouch.current) / 1000)), 250);
-    return () => clearInterval(id);
-  }, [status]);
+    if (status !== "ready" || press) return;
+    const next = Math.min(...[dimAfter, saverAfter].filter((s) => s > idleS));
+    if (!Number.isFinite(next)) return;
+    const id = setTimeout(() => setIdleS(Math.max(next, (performance.now() - lastTouch) / 1000)),
+      Math.max(0, lastTouch + next * 1000 - performance.now()));
+    return () => clearTimeout(id);
+  }, [status, press, lastTouch, idleS, dimAfter, saverAfter]);
 
   // the controller switches to the screensaver page after its timeout
   useEffect(() => {
@@ -189,8 +218,7 @@ export function RunView() {
   /** A touch on a dimmed panel or on the screensaver only wakes it (it is not passed to the controls). */
   const wake = (): boolean => {
     const wasDim = dimmed;
-    lastTouch.current = performance.now();
-    setIdleS(0);
+    setIdle();
     if (onSaver) {
       const back = ss!.wake_page ?? saverFrom.current ?? 0;
       saverFrom.current = null;
@@ -206,7 +234,8 @@ export function RunView() {
 
   const start = () => {
     setStatus("starting");
-    setBrightness(null);
+    setPanel(null);
+    wasDimmed.current = false;
     setError(null);
     setPress(null);
     return enqueue(async () => {
@@ -222,9 +251,8 @@ export function RunView() {
         if (!alive.current) return false;
         setImage(frame.src);
         setStartedWith(design);
-        lastTouch.current = performance.now();
+        setIdle();
         saverFrom.current = null;
-        setIdleS(0);
         setPage(null);
         setVars({});
         setLog([]);
@@ -313,6 +341,7 @@ export function RunView() {
   const onPointerUp = () => {
     if (!press) return;
     const hold = holdMs(performance.now() - press.t0);
+    setIdle();
     setPress(null);
     void tap(press.x, press.y, hold);
   };
@@ -341,7 +370,7 @@ export function RunView() {
                 </label>
               )}
               <button className="btn sm" disabled={status !== "ready"} title={t("run.idleHint")}
-                onClick={() => { lastTouch.current = performance.now() - 1000 * Math.max(sb?.enabled ? sb.timeout_s : 0, saverReady ? ss!.timeout_s : 0); setIdleS(Math.floor((performance.now() - lastTouch.current) / 1000)); }}>
+                onClick={() => setIdle(Math.max(dimAfter, saverAfter))}>
                 <Icon name="eyeOff" size={14} /> {t("run.idle")}
               </button>
             </>

@@ -144,6 +144,12 @@ export class Api {
     return this.req<{ ok: boolean; version: string; project: string | null }>("/api/health");
   }
 
+  setPanelIdle(idleMs: number) {
+    return this.req<{ backlight: number; dimmed: boolean }>("/api/emulator/idle", {
+      method: "POST", body: JSON.stringify({ idle_ms: idleMs }), signal: AbortSignal.timeout(5000),
+    });
+  }
+
   async tool<T = any>(name: string, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> {
     const r = await this.req<{ ok: boolean; result: T }>(`/api/tools/${name}`, { method: "POST", body: JSON.stringify(args), signal });
     return r.result;

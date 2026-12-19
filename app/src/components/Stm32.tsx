@@ -35,6 +35,7 @@ export default function Stm32() {
   const [page, setPage] = useState(0);
   const [poll, setPoll] = useState(false);
   const socket = useRef<WebSocket | null>(null);
+  const retry = useRef<number | undefined>(undefined);
   const channel = useRef<BroadcastChannel | null>(null);
   const api = useRef<Api | null>(null);
   const seq = useRef(0);
@@ -49,16 +50,21 @@ export default function Stm32() {
     setPoll(false);
   };
 
-  const disconnect = () => {
+  const closeSocket = () => {
+    window.clearTimeout(retry.current);
     socket.current?.close();
     socket.current = null;
+  };
+
+  const disconnect = () => {
+    closeSocket();
     setPoll(false);
     setSession(null);
     setBoard(null);
     setConnecting(false);
   };
 
-  const connect = (client: Api) => {
+  const connect = (client: Api, attempt = 0) => {
     setConnecting(true);
     setError("");
     const ws = new WebSocket(`ws://127.0.0.1:${client.port}/ws/stm32?token=${encodeURIComponent(client.token)}`);
@@ -87,6 +93,13 @@ export default function Stm32() {
     };
     ws.onclose = e => {
       if (socket.current !== ws) return;
+      // A newly opened window can reach the server before the old socket finishes closing.
+      if (e.code === 4409 && attempt < 5) {
+        retry.current = window.setTimeout(() => {
+          if (socket.current === ws) connect(client, attempt + 1);
+        }, 100 * (attempt + 1));
+        return;
+      }
       disconnect();
       setError(prev => prev || t(e.code === 4409 ? "stm32.busy" : "stm32.lost"));
     };
@@ -94,6 +107,7 @@ export default function Stm32() {
 
   useEffect(() => {
     let active = true;
+    window.addEventListener("pagehide", closeSocket);
     document.title = t("stm32.title") + " · OpenDGUS";
     void bridge.getConfig().then(config => {
       if (!active) return;
@@ -104,8 +118,8 @@ export default function Stm32() {
     }).catch(e => setError(String(e)));
     return () => {
       active = false;
-      socket.current?.close();
-      socket.current = null;
+      window.removeEventListener("pagehide", closeSocket);
+      closeSocket();
       channel.current?.close();
     };
   }, []);
