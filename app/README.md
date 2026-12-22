@@ -1,7 +1,10 @@
 # OpenDGUS editor (desktop app)
 
 The desktop designer for DWIN T5L (DGUS II) displays: Electron + Vite + React + TypeScript, with react-konva for the
-canvas, zustand for state and i18next for English and Romanian.
+canvas, zustand for state and i18next for English, Romanian and Simplified Chinese.
+
+Use **Open project folder** next to **Run** or **Back to editing** to open the current project's directory in
+the system file manager. Hover over the folder button to see the full path. On narrow windows only the icon is shown.
 
 ## Development
 

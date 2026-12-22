@@ -8,11 +8,13 @@ import { LangSwitch } from "./LangSwitch";
 export function Toolbar() {
   const { t } = useTranslation();
   const project = useStore((s) => s.project)!;
+  const folder = useStore((s) => s.folder);
   const history = useStore((s) => s.history);
   const zoom = useStore((s) => s.zoom);
   const mode = useStore((s) => s.mode);
   const s = useStore.getState;
   const [editing, setEditing] = useState(false);
+  const openFolderLabel = t("toolbar.openProjectFolder");
 
   return (
     <header className="toolbar">
@@ -31,7 +33,7 @@ export function Toolbar() {
         <button className="icon-btn" title={`${t("toolbar.redo")} (Ctrl+Y)`} disabled={!canRedo(history)} onClick={() => s().redo()}><Icon name="redo" /></button>
       </div>
       <div className="tb-group">
-        <button className={`btn ghost sm ${zoom === null && mode === "edit" ? "on" : ""}`} disabled={mode === "run"} title="Ctrl+0" onClick={() => s().setZoom(null)}><Icon name="fit" /> {t("toolbar.fit")}</button>
+        <button className={`btn ghost sm ${zoom === null && mode === "edit" ? "on" : ""}`} disabled={mode === "run"} aria-label={t("toolbar.fit")} title={`${t("toolbar.fit")} (Ctrl+0)`} onClick={() => s().setZoom(null)}><Icon name="fit" /> <span>{t("toolbar.fit")}</span></button>
         <button className={`btn ghost sm ${zoom === 1 && mode === "edit" ? "on" : ""}`} disabled={mode === "run"} title="Ctrl+1" onClick={() => s().setZoom(1)}>100%</button>
       </div>
       <div className="tb-group">
@@ -40,8 +42,14 @@ export function Toolbar() {
           <Icon name={mode === "run" ? "stop" : "play"} /> {mode === "run" ? t("toolbar.exitRun") : t("toolbar.run")}
         </button>
       </div>
+      {window.opendgus && (
+        <button className="btn project-folder-btn" disabled={!folder} aria-label={openFolderLabel}
+          title={folder ? `${openFolderLabel}\n${folder}` : openFolderLabel} onClick={() => void s().openProjectFolder()}>
+          <Icon name="folder" /> <span>{openFolderLabel}</span>
+        </button>
+      )}
       <div className="spacer" />
-      <div className="tb-group">
+      <div className="tb-group project-actions">
         <button className="btn ghost" title={t("toolbar.settingsHint")} onClick={() => s().setDialog("settings")}><Icon name="gear" /> {t("toolbar.settings")}</button>
         <button className="btn ghost" title={t("toolbar.controllerHint")} onClick={() => s().setDialog("controller")}><Icon name="chip" /> {t("toolbar.controller")}</button>
         <button className="btn ghost" onClick={() => s().setDialog("theme")}><Icon name="palette" /> {t("toolbar.theme")}</button>

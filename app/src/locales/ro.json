@@ -79,6 +79,7 @@
     "run": "Rulează",
     "runHint": "Încercați designul în emulatorul de display",
     "exitRun": "Înapoi la editare",
+    "openProjectFolder": "Deschide dosarul proiectului",
     "settings": "Setări",
     "settingsHint": "Iluminare, estompare automată și screensaver",
     "controller": "Controler",
@@ -100,6 +101,7 @@
   },
   "toast": {
     "externalChange": "Proiect actualizat de altă unealtă",
+    "openFolderFailed": "Nu s-a putut deschide dosarul proiectului. {{error}}",
     "saveFailed": "Nu s-a putut salva: {{error}}"
   },
   "pages": {

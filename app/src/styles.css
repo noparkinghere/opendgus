@@ -278,6 +278,20 @@ textarea { resize: vertical; }
 .project-name-input { width: 240px !important; font-weight: 600; }
 .tb-group { display: flex; align-items: center; gap: 2px; padding: 0 6px; border-left: 1px solid var(--border); }
 .tb-group:first-of-type { border-left: none; }
+.project-folder-btn { flex: none; }
+@media (max-width: 1550px) {
+  .toolbar { gap: 5px; padding: 0 8px; }
+  .tb-group { padding: 0 3px; }
+  .toolbar .btn { padding: 0 7px; gap: 5px; }
+}
+@media (max-width: 1350px) {
+  .toolbar .project-folder-btn { width: 32px; padding: 0; }
+  .project-folder-btn span { display: none; }
+}
+@media (max-width: 1180px) {
+  .toolbar .btn { padding: 0 5px; gap: 4px; }
+  .project-actions svg, .toolbar .lang-switch svg, .toolbar .btn.sm span { display: none; }
+}
 
 .editor-body { flex: 1; display: flex; min-height: 0; }
 .panel { background: var(--panel); display: flex; flex-direction: column; min-height: 0; }

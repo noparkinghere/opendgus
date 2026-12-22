@@ -79,6 +79,7 @@
     "run": "运行",
     "runHint": "在显示屏仿真器中运行设计",
     "exitRun": "返回编辑",
+    "openProjectFolder": "打开工程目录",
     "settings": "设置",
     "settingsHint": "背光、自动调暗和屏幕保护",
     "controller": "控制器",
@@ -99,6 +100,7 @@
   },
   "toast": {
     "externalChange": "其他工具已更新工程",
+    "openFolderFailed": "无法打开工程目录。{{error}}",
     "saveFailed": "无法保存：{{error}}"
   },
   "pages": {

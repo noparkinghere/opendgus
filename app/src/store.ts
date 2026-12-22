@@ -53,6 +53,7 @@ interface State {
 
   boot(): Promise<void>;
   openProject(folder: string): Promise<void>;
+  openProjectFolder(): Promise<void>;
   createProject(args: Record<string, unknown>, displayPatch?: Record<string, unknown>): Promise<void>;
   closeProject(): Promise<void>;
   commit(next: Project, coalesce?: string | null): void;
@@ -218,6 +219,17 @@ export const useStore = create<State>((set, get) => {
       await api.tool("open_project", { folder });
       const r = await api.getProject();
       await startEditor(r.folder, r.project);
+    },
+
+    async openProjectFolder() {
+      const { folder } = get();
+      if (!folder) return;
+      try {
+        const error = await bridge.openPath(folder);
+        if (error) throw new Error(error);
+      } catch (e) {
+        get().toast(i18n.t("toast.openFolderFailed", { error: errText(e) }), "error");
+      }
     },
 
     async createProject(args, displayPatch) {

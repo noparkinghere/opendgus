@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useStore } from "../store";
-import type { Api } from "./api";
+import { bridge, type Api } from "./api";
 import type { Project } from "./types";
 
-vi.mock("./api", () => ({ bridge: {} }));
+vi.mock("./api", () => ({ bridge: { openPath: vi.fn() } }));
 vi.mock("../i18n", () => ({ default: { t: (key: string) => key } }));
 
 function deferred<T>() {
@@ -41,6 +41,36 @@ describe("editor persistence", () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     useStore.setState(useStore.getInitialState(), true);
+  });
+
+  it("opens the current folder in edit and run modes without saving or switching projects", async () => {
+    const folder = "E:\\转速温度监控仪\\检测 & 测试";
+    vi.mocked(bridge.openPath).mockResolvedValue("");
+    useStore.setState({ folder, saveState: "pending" });
+    await store().openProjectFolder();
+    expect(bridge.openPath).toHaveBeenNthCalledWith(1, folder);
+
+    useStore.setState({ folder: "/another project", mode: "run" });
+    await store().openProjectFolder();
+    expect(bridge.openPath).toHaveBeenNthCalledWith(2, "/another project");
+    expect(store()).toMatchObject({ project, mode: "run", saveState: "pending", toasts: [] });
+    expect(api.putProject).not.toHaveBeenCalled();
+    expect(api.tool).not.toHaveBeenCalled();
+  });
+
+  it("ignores a missing folder and reports both file manager and IPC failures", async () => {
+    useStore.setState({ folder: null });
+    await store().openProjectFolder();
+    expect(bridge.openPath).not.toHaveBeenCalled();
+
+    useStore.setState({ folder: "/missing" });
+    vi.mocked(bridge.openPath).mockResolvedValueOnce("Folder not found").mockRejectedValueOnce(new Error("IPC error"));
+    await store().openProjectFolder();
+    await store().openProjectFolder();
+    expect(store().toasts).toMatchObject([
+      { kind: "error", text: "toast.openFolderFailed" },
+      { kind: "error", text: "toast.openFolderFailed" },
+    ]);
   });
 
   it("waits for edits made during an in-flight save before letting an action proceed", async () => {

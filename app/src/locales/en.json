@@ -79,6 +79,7 @@
     "run": "Run",
     "runHint": "Try the design in the display emulator",
     "exitRun": "Back to editing",
+    "openProjectFolder": "Open project folder",
     "settings": "Settings",
     "settingsHint": "Backlight, auto-dim and screensaver",
     "controller": "Controller",
@@ -99,6 +100,7 @@
   },
   "toast": {
     "externalChange": "Project updated by another tool",
+    "openFolderFailed": "Could not open the project folder. {{error}}",
     "saveFailed": "Could not save: {{error}}"
   },
   "pages": {
