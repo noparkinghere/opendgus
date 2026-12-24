@@ -1,3 +1,4 @@
+!include "${PROJECT_DIR}\..\packaging\buds-option.nsh"
 ; electron-builder's detached package target can verify and install a local archive.
 ; Validate it before the install section can remove the previous version.
 ; The configured URL uses an unsupported scheme so there is no download fallback.
@@ -38,9 +39,11 @@
 
   !macro customPageAfterChangeDir
     Page custom VerifyOfflinePackagePage
+    Page custom BudsPage BudsLeave
   !macroend
 
   !macro customInstall
+    !insertmacro installBuds
     ; The detached installer moves the archive into its update cache. Keep the
     ; offline pair reusable without copying the archive again on the same volume.
     SetShellVarContext current

@@ -18,7 +18,7 @@
     "smoke": "node scripts/smoke.mjs",
     "dist": "npm run dist:backend && npm run dist:app",
     "dist:backend": "node scripts/dist-backend.mjs",
-    "dist:app": "npm run build && electron-builder --publish never"
+    "dist:app": "node scripts/dist-buds.mjs && npm run build && electron-builder --publish never"
   },
   "dependencies": {
     "i18next": "26.4.2",
@@ -89,6 +89,8 @@
       "legalTrademarks": "OpenDGUS"
     },
     "nsis": {
+      "include": "../packaging/installer.nsh",
+      "installerLanguages": ["en_US", "zh_CN"],
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,

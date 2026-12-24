@@ -40,6 +40,19 @@ def parse_command(address, width, value=None, kind=""):
     return 0x82, vp, n, width // 16
 
 
+def encode_raw(text, encoding="HEX", ending=""):
+    """Convert exactly what the terminal will put on the wire."""
+    if not text or encoding not in ("HEX", "UTF-8", "GB2312", "ASCII") or ending not in ("", "\r", "\n", "\r\n"):
+        raise ValueError("Invalid terminal input")
+    if encoding == "HEX":
+        data = bytes.fromhex(text)
+    else:
+        data = text.encode(encoding)
+    if not data:
+        raise ValueError("Empty command")
+    return data + ending.encode("ascii")
+
+
 class Controller:
     def __init__(self, port, info):
         self.port = port
@@ -89,15 +102,18 @@ class Controller:
         var = self.variables.get(int(address, 16), {})
         cmd, vp, n, count = parse_command(address, width, value, var.get("type", ""))
         raw = self.board.service(cmd, vp, n, count)
-        if isinstance(self.port, socket.socket):
-            self.port.sendall(raw)
-        elif self.port.write(raw) != len(raw):
-            raise OSError("Incomplete serial write")
+        self.send_raw(raw)
         if cmd == 0x83:
             self.reads.append((vp, count, time.monotonic()))
         return raw
 
-    def receive(self):
+    def send_raw(self, raw):
+        if isinstance(self.port, socket.socket):
+            self.port.sendall(raw)
+        elif self.port.write(raw) != len(raw):
+            raise OSError("Incomplete serial write")
+
+    def receive(self, raw_mode=False):
         if isinstance(self.port, socket.socket):
             if not select.select([self.port], [], [], 0)[0]:
                 return []
@@ -106,6 +122,12 @@ class Controller:
                 raise EOFError
         else:
             data = self.port.read(1024)
+        if raw_mode:
+            # Raw mode includes noise, partial replies and non-DGUS traffic.
+            payload = bytes(self.buffer) + data
+            self.buffer.clear()
+            self.reads.clear()
+            return [("RX", payload)] if payload else []
         if not data:
             return []
         now = time.monotonic()

@@ -24,13 +24,17 @@ def test_buds_discovery_is_optional_and_persistent(tmp_path, monkeypatch):
     path.parent.mkdir()
     path.touch()
     assert desktop.launch_command() == [str(path)]
+    bundled = tmp_path / "OpenDGUS" / "OpenDGUS_Buds" / name
+    bundled.parent.mkdir(parents=True)
+    bundled.touch()
+    assert desktop.launch_command() == [str(bundled)]
     other = tmp_path / "external dir" / name
     other.parent.mkdir()
     other.touch()
     config.write_text(str(other), encoding="utf8")
     assert desktop.launch_command() == [str(other)]
     config.write_text(str(config), encoding="utf8")
-    assert desktop.launch_command() == [str(path)]
+    assert desktop.launch_command() == [str(bundled)]
 
 
 def test_export_never_overwrites_or_injects_source(tmp_path):

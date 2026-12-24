@@ -125,6 +125,9 @@ export function RunDevice({ api, onWrite }: { api: Api; onWrite: () => void }) {
       <option value="external">{t("stm32.hardware")}</option>
     </select>
     {mode === "touch" && <>
+      <button className="btn" disabled={choosing} onClick={() => select("desktop")}>
+        <Icon name="chip" />{t("stm32.launchBuds")}
+      </button>
       <span className="small muted">{t("stm32.touchHint")}</span>
       <div className="row gap">
         <button className="link small" disabled={choosing} onClick={() => select("desktop", true)}>{t("stm32.pairOpen")}</button>

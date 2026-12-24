@@ -78,7 +78,11 @@ function writeRecent(list: Recent[]) {
 // safeStorage and stored as base64 in secrets.json; they are never written in clear text and never logged. When
 // the OS offers no encryption, secrets are kept in memory for this run only.
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
-const budsFile = () => path.join(app.getPath("userData"), "buds-path.txt");
+// Keep portable overrides separate so installing Buds does not silently launch an older external copy.
+const budsFile = () => {
+  const bundled = path.join(path.dirname(process.execPath), "OpenDGUS_Buds", "OpenDGUS_Buds.exe");
+  return path.join(app.getPath("userData"), fs.existsSync(bundled) ? "buds-bundled-override.txt" : "buds-path.txt");
+};
 const secretsFile = () => path.join(app.getPath("userData"), "secrets.json");
 const KEY_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const memorySecrets = new Map<string, string>();

@@ -19,12 +19,15 @@ if sys.platform == "win32":
 a = Analysis(
     [str(root / "packaging/entries/buds.py")],
     pathex=[str(root / "src")],
-    datas=[(str(root / "src" / data / "controller.bin"), data),
+    datas=[(str(root / "packaging/icons/buds.png"), "opendgus_buds"),
+           (str(root / "packaging/icons/buds.ico"), "opendgus_buds"),
+           (str(root / "src" / data / "controller.bin"), data),
            (str(root / "app/src/locales/*.json"), "opendgus_buds/locales"),
            (str(root / "src/opendgus_buds/c"), "opendgus_buds/c"),
            (str(root / "LICENSE"), ".")],
+    hiddenimports=["encodings.gb2312"],
     excludes=["opendgus.emulator.engine", "PIL", "pytest", "numpy", "IPython", "PyInstaller"],
 )
 exe = EXE(PYZ(a.pure), a.scripts, [], exclude_binaries=True, name=name, version=metadata,
-          console=False, icon=str(root / "packaging/icons/icon.ico"), upx=False)
+          console=False, icon=str(root / "packaging/icons/buds.ico"), upx=False)
 coll = COLLECT(exe, a.binaries, a.datas, name=name, upx=False)

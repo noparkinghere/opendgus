@@ -20,7 +20,7 @@ def launch_command():
     root = os.getenv("OPENDGUS_APP_DIR")
     if root:
         here = Path(root)
-        for path in (here.parent / "OpenDGUS_Buds" / name, here / "OpenDGUS_Buds" / name, here / name):
+        for path in (here / "OpenDGUS_Buds" / name, here.parent / "OpenDGUS_Buds" / name, here / name):
             if path.is_file():
                 return [str(path)]
     if not getattr(sys, "frozen", False) and (Path(__file__).parents[2] / "opendgus_buds").is_dir():

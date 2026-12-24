@@ -34,7 +34,7 @@ def gradient(n: int) -> Image.Image:
     return g
 
 
-def render(size: int = SIZE) -> Image.Image:
+def render(size: int = SIZE, *, buds=False) -> Image.Image:
     n = size * SS
     margin = round(n * 0.06)
     box = (margin, margin, n - margin, n - margin)
@@ -53,6 +53,18 @@ def render(size: int = SIZE) -> Image.Image:
     tile = gradient(n).convert("RGBA")
     tile.putalpha(mask)
     out.alpha_composite(tile)
+
+    if buds:
+        draw = ImageDraw.Draw(out)
+        u = n // 32
+        for i in (10, 14, 18, 22):
+            for a, b in ((5, 9), (23, 27)):
+                draw.line((i*u, a*u, i*u, b*u), INK, 2*u)
+                draw.line((a*u, i*u, b*u, i*u), INK, 2*u)
+        draw.rounded_rectangle((8*u, 8*u, 24*u, 24*u), 3*u, outline=INK, width=2*u)
+        draw.line([(x*u, y*u) for x, y in [(11,18), (14,18), (14,14), (18,14), (18,18), (21,18)]],
+                  INK, 2*u, joint="curve")
+        return out.resize((size, size), Image.LANCZOS)
 
     # glyph: Icons.tsx `logo` path in a 24-unit viewBox, scaled to ~62% of the tile
     unit = side * 0.62 / 16  # glyph spans x 4..20 (16 units)
@@ -79,6 +91,9 @@ def render(size: int = SIZE) -> Image.Image:
 
 
 def main() -> None:
+    chip = render(256, buds=True)
+    chip.save(HERE / "buds.png")
+    chip.save(HERE / "buds.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
     img = render()
     img.save(HERE / "icon.png")
     img.resize((512, 512), Image.LANCZOS).save(HERE / "icon-512.png")

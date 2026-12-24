@@ -1,4 +1,5 @@
 """Independent STM32F103 controller console for DGUS UART displays."""
+import codecs
 import json
 import locale
 import os
@@ -9,17 +10,31 @@ from tkinter import filedialog, messagebox, ttk
 
 from . import __version__
 from opendgus.formats.cfg import SUPPORTED_BAUDS
-from .controller_port import Controller, ports
+from .controller_port import Controller, encode_raw, ports
 from .export import export_c
 
 BG, PANEL, TEXT, MUTED = "#0b1220", "#162235", "#edf5ff", "#a6bad1"
 BLUE, GREEN, AMBER = "#38c4ff", "#61efb5", "#ffc26b"
 
 
-def translations():
+LANGUAGES = {"zh-CN": "简体中文", "en": "English", "ro": "Română"}
+PREFERENCE = Path(os.getenv("APPDATA") or Path.home() / ".config") / "OpenDGUS_Buds" / "language.txt"
+
+
+def preferred_language():
+    try:
+        saved = PREFERENCE.read_text(encoding="utf8").strip()
+        if saved in LANGUAGES:
+            return saved
+    except (OSError, UnicodeError):
+        pass
     lang = os.getenv("OPENDGUS_BUDS_LANG") or locale.getlocale()[0] or "en"
     lang = lang.lower()
-    code = "zh-CN" if lang.startswith(("zh", "chinese")) else "ro" if lang.startswith(("ro", "romanian")) else "en"
+    return "zh-CN" if lang.startswith(("zh", "chinese")) else "ro" if lang.startswith(("ro", "romanian")) else "en"
+
+
+def translations(code=None):
+    code = code or preferred_language()
     source = Path(__file__).resolve()
     directory = source.parent / "locales"
     if not directory.exists():
@@ -34,11 +49,18 @@ class Console:
         self.auto = bool(code)
         self.controller = None
         self.next_poll = 0
-        self.labels = t = translations()
+        self.language = preferred_language()
+        self.labels = t = translations(self.language)
+        icons = Path(__file__).parent
+        if not (icons / "buds.png").exists():
+            icons = icons.parents[1] / "packaging/icons"
+        root.iconphoto(True, tk.PhotoImage(file=str(icons / "buds.png")))
+        if os.name == "nt":
+            root.iconbitmap(default=str(icons / "buds.ico"))
         root.title(f"OpenDGUS_Buds  {__version__}  ·  {t['title']}")
         root.configure(bg=BG)
-        root.geometry("960x720")
-        root.minsize(890, 610)
+        root.geometry("1050x740")
+        root.minsize(940, 650)
         root.protocol("WM_DELETE_WINDOW", self.close)
         style = ttk.Style(root)
         style.theme_use("clam")
@@ -78,6 +100,10 @@ class Console:
         self.status = label(header, t["offline"], AMBER)
         self.export_button = ttk.Button(header, text=t["export"], command=self.export, style="Primary.TButton")
         self.export_button.pack(side="right", padx=4)
+        self.languages = ttk.Combobox(header, state="readonly", width=10, values=list(LANGUAGES.values()))
+        self.languages.set(LANGUAGES[self.language])
+        self.languages.pack(side="right", padx=6)
+        self.languages.bind("<<ComboboxSelected>>", self.switch_language)
         self.title = label(row(root, BG, padx=15), t["intro"], TEXT)
         connection = card()
         label(row(connection, padx=8, pady=(5, 0)), t["linkTitle"], BLUE, font=("Segoe UI", 10, "bold"))
@@ -124,6 +150,25 @@ class Console:
         self.repeat = field(ttk.Checkbutton(row(panel, padx=8, pady=(0, 6)), text=t["poll"], variable=self.poll))
         self.address.trace_add("write", self.sync_type)
 
+        terminal = card()
+        options = row(terminal, padx=8)
+        label(options, t["terminal"], BLUE, font=("Segoe UI", 10, "bold"))
+        self.encoding = field(ttk.Combobox(options, width=9, state="readonly",
+                                           values=("HEX", "UTF-8", "GB2312", "ASCII")))
+        self.encoding.current(0)
+        self.encoding.bind("<<ComboboxSelected>>", self.reset_decoder)
+        self.suffix = field(ttk.Combobox(options, width=10, state="readonly",
+                                         values=(t["noSuffix"], "CR", "LF", "CRLF")))
+        self.suffix.current(0)
+        self.raw_rx = tk.BooleanVar()
+        field(ttk.Checkbutton(options, text=t["rawRx"], variable=self.raw_rx, command=self.change_rx))
+        label(options, t["rawHint"])
+        line = row(terminal, padx=8, pady=(0, 4))
+        self.command = field(ttk.Combobox(line, width=40), True)
+        self.command.bind("<Return>", lambda _: self.transmit())
+        self.transmit_button = field(ttk.Button(line, text=t["transmit"], style="Primary.TButton",
+                                                command=self.transmit))
+        self.reset_decoder()
         monitor = row(root, BG, padx=14)
         label(monitor, t["monitor"], BLUE, font=("Segoe UI", 10, "bold"))
         label(monitor, t["directions"])
@@ -139,6 +184,71 @@ class Console:
             self.port.set(code)
             root.after_idle(self.toggle_link)
         root.after(15, self.tick)
+
+    def switch_language(self, event=None):
+        self.language = list(LANGUAGES)[self.languages.current()]
+        old = self.labels
+        self.labels = t = translations(self.language)
+        self.root.title(f"OpenDGUS_Buds  {__version__}  ?  {t['title']}")
+        # Update static captions in place. Keep the serial connection, input and log intact.
+        captions = {old[k]: t[k] for k in (
+            "export", "linkTitle", "refresh", "baud", "vpTitle", "variable", "pageNumber",
+            "jump", "value", "write", "read", "poll", "terminal", "rawRx", "rawHint",
+            "transmit", "monitor", "directions", "clear", "online", "offline", "connect", "disconnect",
+            "intro", "selectPort", "noPorts", "code", "noUpload", "invalid", "rawInvalid")}
+        def translate(parent):
+            for widget in parent.winfo_children():
+                if isinstance(widget, (tk.Label, ttk.Button, ttk.Checkbutton)):
+                    caption = widget.cget("text")
+                    if caption in captions:
+                        widget.configure(text=captions[caption])
+                elif isinstance(widget, tk.Frame):
+                    translate(widget)
+        translate(self.root)
+        for combo, values in (
+            (self.mode, (t["physical"], t["paired"])),
+            (self.suffix, (t["noSuffix"], "CR", "LF", "CRLF")),
+            (self.variable, (t["manual"], *self.variable["values"][1:])),
+        ):
+            index = combo.current()
+            combo.configure(values=values)
+            if index >= 0:
+                combo.current(index)
+        try:
+            PREFERENCE.parent.mkdir(parents=True, exist_ok=True)
+            PREFERENCE.write_text(self.language, encoding="utf8")
+        except OSError:
+            self.message.configure(text=t["langError"])
+
+    def reset_decoder(self, event=None):
+        encoding = self.encoding.get()
+        self.decoder = None if encoding == "HEX" else codecs.getincrementaldecoder(encoding)("replace")
+
+    def change_rx(self):
+        self.reset_decoder()
+        if self.raw_rx.get():
+            self.poll.set(False)
+
+    def transmit(self):
+        if not self.controller:
+            return
+        text = self.command.get()
+        try:
+            raw = encode_raw(text, self.encoding.get(), ("", "\r", "\n", "\r\n")[self.suffix.current()])
+            self.controller.send_raw(raw)
+        except ValueError:
+            self.message.configure(text=self.labels["rawInvalid"])
+            return
+        except OSError as exc:
+            self.disconnect(str(exc))
+            return
+        if not self.raw_rx.get():
+            self.raw_rx.set(True)
+            self.change_rx()
+        self.message.configure(text="")
+        self.record("TX", raw)
+        history = [item for item in self.command["values"] if item != text]
+        self.command.configure(values=[text, *history[:19]])
 
     def export(self):
         t = self.labels
@@ -179,7 +289,7 @@ class Console:
         self.status.configure(text=t["online" if connected else "offline"], fg=GREEN if connected else AMBER)
         self.toggle.configure(text=t["disconnect" if connected else "connect"])
         self.mode.configure(state="disabled" if connected else "readonly")
-        for widget in (self.write, self.read, self.repeat, self.jump):
+        for widget in (self.write, self.read, self.repeat, self.jump, self.transmit_button):
             widget.configure(state="normal" if connected else "disabled")
         self.variable.configure(state="readonly" if connected else "disabled")
         if connected:
@@ -187,6 +297,7 @@ class Console:
                 widget.configure(state="disabled")
         else:
             self.poll.set(False)
+            self.reset_decoder()
             self.title.configure(text=t["intro"])
             self.variable.configure(values=[t["manual"]])
             self.variable.current(0)
@@ -266,6 +377,7 @@ class Console:
             else:
                 raw = self.controller.send(self.address.get(), 16 * (self.width.current() + 1),
                                            self.value.get() if write else None)
+            self.raw_rx.set(False)
             self.record("TX", raw)
             self.message.configure(text="" if self.controller.info["upload"] else self.labels["noUpload"])
         except ValueError:
@@ -281,7 +393,10 @@ class Console:
 
     def record(self, direction, raw):
         self.log.configure(state="normal")
-        self.log.insert("1.0", f"{time.strftime('%H:%M:%S')}   {direction:<4} {raw.hex(' ').upper()}\n", direction)
+        value = raw.hex(" ").upper()
+        if direction == "RX" and self.raw_rx.get() and self.decoder:
+            value += "   " + repr(self.decoder.decode(raw))
+        self.log.insert("1.0", f"{time.strftime('%H:%M:%S')}   {direction:<4} {value}\n", direction)
         self.log.delete("301.0", "end")
         self.log.configure(state="disabled")
 
@@ -299,7 +414,7 @@ class Console:
     def tick(self):
         if self.controller:
             try:
-                frames = self.controller.receive()
+                frames = self.controller.receive(raw_mode=self.raw_rx.get())
                 for direction, raw in frames:
                     self.record(direction, raw)
                 if frames:
@@ -331,6 +446,9 @@ class Console:
 
 
 def main():
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("org.opendgus.buds")
     root = tk.Tk()
     Console(root, os.environ.pop("OPENDGUS_BUDS_PAIR", ""))
     root.mainloop()

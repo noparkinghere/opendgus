@@ -42,7 +42,9 @@ npm run dist                     # sidecar + renderer + electron-builder for thi
 * OpenDGUS_Buds is released independently. From the repository root run
   `python tools/build_buds.py` with Tk, pyserial and PyInstaller. The version comes from
   `pyproject.toml`. From an editable checkout, run `python -m opendgus_buds`.
-  Pair it manually or select its executable in Run. No Buds program is shipped inside the editor.
+  Windows setup offers Buds as an optional component. It gets a Start menu shortcut and can
+  also be launched from Run. Standalone packages can be selected with Locate Buds. The bundled
+  installation remembers its own path override separately from previous standalone selections.
 * Output in `app/release/`: Windows `OpenDGUS-Setup-<ver>-x64.exe` (NSIS) and `OpenDGUS-<ver>-portable-x64.exe`,
   macOS `.dmg`, Linux `.AppImage`. Builds are unsigned.
 * Icons: `packaging/icons/make_icons.py` renders `icon.png`/`icon.ico` from the brand mark.
