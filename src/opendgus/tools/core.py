@@ -859,7 +859,7 @@ def device_info(port: str, baud: int = 115200) -> dict:
 UPLOAD_PROGRESS: dict = {"phase": "idle"}
 
 
-def device_upload(port: str, confirm: bool = False, baud: int = 115200) -> dict:
+def device_upload(port: str, confirm: bool = False, baud: int = 115200, incremental: bool = False) -> dict:
     """Build and upload the project to a display over UART (DWIN AllTool timing), then reset it.
     This overwrites the display's flash: only call with confirm=True after the user agreed."""
     if not confirm:
@@ -878,12 +878,17 @@ def device_upload(port: str, confirm: bool = False, baud: int = 115200) -> dict:
         r = compile_project(p, SESSION.require())
         if not r.ok:
             raise ToolError(f"build failed: {[str(i) for i in r.issues]}")
+        from ..incremental import UploadPlan
+        plan = UploadPlan(r, port, incremental)
+        blobs = plan.blobs
+        if not blobs:
+            status("done")
+            return {"uploaded": [], "unchanged": True}
         dl, d = _dev(port, baud)
-        order = sorted((f for f in r.files.items() if f[1]["slot"] is not None), key=lambda kv: -kv[1]["slot"])
-        blobs = [(name, f, (r.out_dir / name).read_bytes()) for name, f in order]
         total = sum(-(-len(data) // dl.BLOCK_SIZE) * dl.BLOCK_SIZE for *_, data in blobs)
         log = []
         try:
+            plan.begin()
             status("pause", total=total)
             d.write_words(0x00FC, [0x55AA, 0x5AA5])
             time.sleep(2.0)
@@ -906,6 +911,7 @@ def device_upload(port: str, confirm: bool = False, baud: int = 115200) -> dict:
                     log.append(f"auto-dim not applied: {e}")
         finally:
             d.port.close()
+        plan.complete()
     except Exception as e:
         status("error", error=str(e))
         raise

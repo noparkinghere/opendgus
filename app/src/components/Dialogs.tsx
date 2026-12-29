@@ -193,7 +193,8 @@ export function DeviceDialog({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState<null | "test" | "upload">(null);
   const [err, setErr] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
-  const [result, setResult] = useState<{ uploaded: string[]; note?: string } | null>(null);
+  const [incremental, setIncremental] = useState(false);
+  const [result, setResult] = useState<{ uploaded: string[]; unchanged?: boolean; note?: string } | null>(null);
   const [progress, setProgress] = useState<UploadProgress | null>(null);
 
   const refresh = () => {
@@ -217,7 +218,7 @@ export function DeviceDialog({ onClose }: { onClose: () => void }) {
     }, 500);
     try {
       await useStore.getState().requireSavedProject();
-      setResult(await api.tool("device_upload", { port, baud, confirm: true }));
+      setResult(await api.tool("device_upload", { port, baud, confirm: true, incremental }));
       setConfirm(false);
     } catch (e) { setErr(errText(e)); }
     clearInterval(timer);
@@ -259,6 +260,12 @@ export function DeviceDialog({ onClose }: { onClose: () => void }) {
           <h4><Icon name="warning" /> {t("device.uploadTitle")}</h4>
           <p>{t("device.uploadWarning")}</p>
           <label className="check">
+            <input type="checkbox" checked={incremental} disabled={!!busy}
+              onChange={(e) => { setIncremental(e.target.checked); setConfirm(false); setResult(null); }} />
+            {t("device.incremental")}
+          </label>
+          {incremental && <p>{t("device.incrementalHint")}</p>}
+          <label className="check">
             <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /> {t("device.confirm")}
           </label>
           <button className="btn danger" disabled={!port || !confirm || !!busy} onClick={upload}>
@@ -269,7 +276,7 @@ export function DeviceDialog({ onClose }: { onClose: () => void }) {
         {err && <div className="alert error">{err}</div>}
         {result && (
           <div className="alert ok">
-            <div><Icon name="check" /> {t("device.uploaded")}</div>
+            <div><Icon name="check" /> {result.unchanged ? t("device.unchanged") : t("device.uploaded")}</div>
             <ul className="mono small">{result.uploaded.map((l) => <li key={l}>{l}</li>)}</ul>
             {result.note && <div className="muted small">{result.note}</div>}
           </div>

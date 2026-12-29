@@ -459,11 +459,14 @@ def compile_project(project: Project, folder: Optional[Path] = None, out_dir: Op
 
     if write:
         out_dir.mkdir(parents=True, exist_ok=True)
-        for old in out_dir.iterdir():
-            if old.is_file():
-                old.unlink()
+        from .incremental import replace_bytes
         for name, (_, data) in files.items():
-            (out_dir / name).write_bytes(data)
+            path = out_dir / name
+            if not path.is_file() or path.read_bytes() != data:
+                replace_bytes(path, data)
+        for old in out_dir.iterdir():
+            if old.is_file() and old.name not in files:
+                old.unlink()
         meta = out_dir.parent
         (meta / "vars.h").write_text(_vars_header(project, res.vps), encoding="utf-8")
         (meta / "manifest.json").write_text(json.dumps({
