@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from ..model import Background, Control, Ellipse, Icon, Line, Project, Rect, Theme
 from ..render.fonts import load_font
-from ._kit import Frame, button, grid, label, new_project, number, page, split, var
+from ._kit import Frame, button, fit_h, grid, label, new_project, num_w, number, page, split, var
 
 TITLE = "Elevator panel"
 DESCRIPTION = ("Elevator car panel: large floor number with up/down/idle arrow and door status, a floor-button grid, "
@@ -15,22 +15,6 @@ THEME = Theme(name="Brushed steel", colors={
     "success": "#34D399", "warning": "#FBBF24", "danger": "#EF4444", "on_primary": "#1F1300"}, radius=16)
 
 FLOORS = [("B", -1), ("G", 0)] + [(str(n), n) for n in range(1, 11)]
-
-
-def num_w(h, digits, dec=0, unit="", weight="regular", us=None) -> int:
-    """Width a number widget needs at digit height h (mirrors the compiler check)."""
-    f = load_font(None, max(6, round(h * 1.12)), weight)
-    dw = int(max(f.getlength(c) for c in "0123456789")) + max(2, h // 30)
-    w = digits * dw + (int(f.getlength(".")) + max(4, h // 12) + dw * dec if dec else 0)
-    if unit:
-        w += int(load_font(None, us or max(10, h * 2 // 5), "regular").getlength(unit)) + 6
-    return w + 2
-
-
-def fit_h(w, h, *a, **k) -> int:
-    while h > 8 and num_w(h, *a, **k) > w:
-        h -= 1
-    return h
 
 
 def fit_text(text, w, size, weight="regular") -> int:

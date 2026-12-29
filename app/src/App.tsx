@@ -42,7 +42,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    document.title = project ? `${project.name} — OpenDGUS` : "OpenDGUS";
+    document.title = project ? `${project.name} — OpenDGUS_Host` : "OpenDGUS_Host";
   }, [project?.name]);
 
   if (booting) return <Starting />;

@@ -9,7 +9,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from opendgus.data.controllers.python.opendgus import DGUS, frame, words
 from opendgus.emulator import Device
-from opendgus_buds.controller_port import Controller, parse_command
+from opendgus_device.controller_port import Controller, parse_command
 from opendgus.emulator.link import Link
 from opendgus.emulator.stm32 import STM32, USART1
 from opendgus.emulator.uart import DisplayUART, VirtualWire
@@ -184,8 +184,8 @@ def test_automatic_controller_process_stops_with_run(project, monkeypatch, tmp_p
     ended = tmp_path / "closed"
     program = """
 import os, pathlib, sys
-from opendgus_buds.controller_port import Controller
-c = Controller.pair(os.environ["OPENDGUS_BUDS_PAIR"])
+from opendgus_device.controller_port import Controller
+c = Controller.pair(os.environ["OPENDGUS_DEVICE_PAIR"])
 c.send("5001", 16, "1")
 while c.port.recv(1024):
     pass
@@ -207,7 +207,7 @@ pathlib.Path(sys.argv[1]).touch()
 
 def test_standalone_port_without_project(monkeypatch):
     import serial
-    from opendgus_buds import controller_port
+    from opendgus_device import controller_port
 
     class Port:
         closed = False

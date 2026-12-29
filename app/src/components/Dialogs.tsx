@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { diagnostic } from "../lib/diagnostics";
 import { bridge, type UploadProgress } from "../lib/api";
 import { findItem } from "../lib/project";
 import { useStore } from "../store";
@@ -25,7 +26,7 @@ function IssueList({ issues, onPick }: { issues: string[]; onPick: (id: string) 
           <li key={i} className={`issue ${is.level}`}>
             <Icon name={is.level === "error" ? "error" : "warning"} />
             <div className="grow">
-              {is.where && <button className="link mono" onClick={() => onPick(is.where)}>{is.where}</button>} {is.message}
+              {is.where && <button className="link mono" onClick={() => onPick(is.where)}>{diagnostic(t, is.where)}</button>} <span title={is.message}>{diagnostic(t, is.message)}</span>
             </div>
           </li>
         );
@@ -59,7 +60,7 @@ export function ValidateDialog({ onClose }: { onClose: () => void }) {
     <Modal title={t("validate.title")} onClose={onClose} width={620}
       footer={<button className="btn" onClick={onClose}>{t("common.close")}</button>}>
       {!res && !err && <div className="center"><div className="spinner" /></div>}
-      {err && <div className="alert error">{err}</div>}
+      {err && <div className="alert error">{diagnostic(t, err)}</div>}
       {res && (
         <>
           <div className="summary">
@@ -108,7 +109,7 @@ export function BuildDialog({ onClose }: { onClose: () => void }) {
         </>
       }>
       {!res && !err && <div className="center"><div className="spinner" /><p className="muted">{t("build.building")}</p></div>}
-      {err && <div className="alert error">{err}</div>}
+      {err && <div className="alert error">{diagnostic(t, err)}</div>}
       {res && (
         <>
           <div className="summary">
@@ -122,9 +123,9 @@ export function BuildDialog({ onClose }: { onClose: () => void }) {
                 <thead><tr><th>{t("build.file")}</th><th>{t("build.slot")}</th><th className="num">{t("build.size")}</th></tr></thead>
                 <tbody>
                   {Object.entries(res.files).map(([n, f]) => (
-                    <tr key={n}><td className="mono">{n}</td><td>{f.slot ?? "—"}</td><td className="num">{(f.size / 1024).toFixed(1)} KB</td></tr>
+                    <tr key={n}><td className="mono">{n}</td><td>{f.slot ?? "—"}</td><td className="num">{(f.size / 1024).toFixed(1)} {t("common.kb")}</td></tr>
                   ))}
-                  <tr className="total"><td>{t("build.total")}</td><td /><td className="num">{(total / 1024).toFixed(1)} KB</td></tr>
+                  <tr className="total"><td>{t("build.total")}</td><td /><td className="num">{(total / 1024).toFixed(1)} {t("common.kb")}</td></tr>
                 </tbody>
               </table>
             </div>
@@ -171,7 +172,7 @@ function UploadBar({ p }: { p: UploadProgress | null }) {
       <div className="row gap small muted">
         <span className="grow">
           {t(`device.phase.${phase}`, { file: p?.file ?? "" })}
-          {phase === "write" && total > 0 && ` · ${Math.round(done / 1024)} / ${Math.round(total / 1024)} KB`}
+          {phase === "write" && total > 0 && ` · ${Math.round(done / 1024)} / ${Math.round(total / 1024)} ${t("common.kb")}`}
         </span>
         <span>{Math.round(frac * 100)}%{eta != null && ` · ${t("device.remaining", { time: fmt(eta) })}`}</span>
       </div>
@@ -253,7 +254,7 @@ export function DeviceDialog({ onClose }: { onClose: () => void }) {
         {info && (
           <div className="alert ok">
             <Icon name="check" /> {t("device.connected")}
-            <dl className="specs">{Object.entries(info).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{String(v)}</dd></Fragment>)}</dl>
+            <dl className="specs">{Object.entries(info).map(([k, v]) => <Fragment key={k}><dt>{t(`device.${k}`, { defaultValue: k })}</dt><dd>{typeof v === "boolean" ? t(v ? "device.yes" : "device.no") : String(v)}</dd></Fragment>)}</dl>
           </div>
         )}
         <div className="danger-zone">
@@ -273,12 +274,12 @@ export function DeviceDialog({ onClose }: { onClose: () => void }) {
           </button>
           {busy === "upload" && <UploadBar p={progress} />}
         </div>
-        {err && <div className="alert error">{err}</div>}
+        {err && <div className="alert error">{diagnostic(t, err)}</div>}
         {result && (
           <div className="alert ok">
             <div><Icon name="check" /> {result.unchanged ? t("device.unchanged") : t("device.uploaded")}</div>
-            <ul className="mono small">{result.uploaded.map((l) => <li key={l}>{l}</li>)}</ul>
-            {result.note && <div className="muted small">{result.note}</div>}
+            <ul className="mono small">{result.uploaded.map((l) => <li key={l}>{diagnostic(t, l)}</li>)}</ul>
+            {result.note && <div className="muted small">{diagnostic(t, result.note)}</div>}
           </div>
         )}
       </div>

@@ -156,7 +156,7 @@ def _splash(W: int, H: int, path: Path) -> None:
 
 
 def create_sample(sample_id: str, board: str, folder: Path, width: int = 1024, height: int = 600,
-                  profile: Optional[str] = None) -> dict:
+                  profile: Optional[str] = None, *, language: str = "en") -> dict:
     """A new project folder with the sample's design and its controller project for `board`."""
     from .. import screensaver as SS
     if sample_id not in SAMPLES:
@@ -168,7 +168,9 @@ def create_sample(sample_id: str, board: str, folder: Path, width: int = 1024, h
     folder = Path(folder)
     if (folder / "project.json").exists():
         raise FileExistsError(f"{folder} already contains a project")
-    p = s.design(width, height)
+    from ..templates._localize import localize_design
+    design = "home_control" if s.design in (_home, _home_saver) else sample_id
+    p = localize_design(s.design(width, height), language, design)
     if profile:
         disp = Display.from_profile(profile)
         disp.standby = p.display.standby
@@ -178,7 +180,7 @@ def create_sample(sample_id: str, board: str, folder: Path, width: int = 1024, h
     p.save(folder)
     if s.screensaver:
         _splash(p.display.width, p.display.height, folder / "assets" / "splash.png")
-        SS.apply(p, folder, "assets/splash.png", timeout_s=120)
+        SS.apply(p, folder, "assets/splash.png", timeout_s=120, language=language)
         p.save(folder)
     out = G.write(folder, p, board, mqtt=s.wifi, logic=logic_for(s, board))
     return {"project": str(folder), **out}

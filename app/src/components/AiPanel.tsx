@@ -2,6 +2,8 @@
 import { Fragment, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { currentProvider, useAi } from "../aiStore";
+import { catalogText } from "../lib/catalogLocale";
+import { diagnostic } from "../lib/diagnostics";
 import { ChatItem, inputPreview } from "../lib/aiChat";
 import { baseUrlFor, EFFORTS, formatPrice, missingSetting, ModelInfo, modelFor, usesBaseUrl, usesEffort, withBaseUrl, withModel } from "../lib/aiSettings";
 import { useStore } from "../store";
@@ -30,7 +32,7 @@ export function AiPanel() {
       <div className="ai-head">
         <button className={`ai-prov ${ai.settingsOpen ? "on" : ""}`} onClick={() => ai.setSettingsOpen(!ai.settingsOpen)} title={t("ai.settings")}>
           <Icon name="gear" size={14} />
-          <span className="ai-prov-name">{prov ? prov.name : t("ai.provider")}</span>
+          <span className="ai-prov-name">{prov ? catalogText(t, prov.name) : t("ai.provider")}</span>
           {prov && <span className="ai-prov-model">{modelFor(ai.settings, prov)}</span>}
           <Icon name={ai.settingsOpen ? "up" : "down"} size={12} />
         </button>
@@ -42,7 +44,7 @@ export function AiPanel() {
         </button>
       </div>
       {ai.settingsOpen && <AiSettingsForm />}
-      {ai.providersError && <div className="alert error small">{t("ai.providersError", { error: ai.providersError })}</div>}
+      {ai.providersError && <div className="alert error small">{t("ai.providersError", { error: diagnostic(t, ai.providersError) })}</div>}
       <Transcript />
       <Composer missing={missing} />
     </div>
@@ -65,7 +67,7 @@ function AiSettingsForm() {
   // live list from the provider's API, else the built-in suggestions
   const list: ModelInfo[] = fetched?.length ? fetched : (prov.models ?? []).map((id) => ({ id, name: id }));
   const options = list.map((m) => {
-    const price = formatPrice(m);
+    const price = formatPrice(m, t("ai.free"));
     const ctx = m.context ? `${Math.round(m.context / 1000)}k` : "";
     return { value: m.id, label: m.name, detail: [price, ctx].filter(Boolean).join(" · ") || undefined };
   });
@@ -84,7 +86,7 @@ function AiSettingsForm() {
       <label className="field">
         <span>{t("ai.provider")}</span>
         <select value={prov.id} onChange={(e) => { ai.updateSettings({ ...s, provider: e.target.value as typeof s.provider }); setReplacing(false); }}>
-          {ai.providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          {ai.providers.map((p) => <option key={p.id} value={p.id}>{catalogText(t, p.name)}</option>)}
         </select>
       </label>
       <div className="field">
@@ -104,7 +106,7 @@ function AiSettingsForm() {
             {loading ? <span className="mini-spin" /> : <Icon name="refresh" />}
           </button>
         </div>
-        {modelsError && <span className="small error-text">{t("ai.modelsError", { error: modelsError })}</span>}
+        {modelsError && <span className="small error-text">{t("ai.modelsError", { error: diagnostic(t, modelsError) })}</span>}
         {!fetched && !modelsError && !loading && <span className="muted small">{canFetch ? t("ai.modelsHint") : t("ai.modelsNeedKey")}</span>}
       </div>
       {prov.needs_key && (
@@ -130,7 +132,7 @@ function AiSettingsForm() {
       {usesBaseUrl(prov.id) && (
         <label className="field">
           <span>{t("ai.baseUrl")}</span>
-          <input className="mono" key={prov.id} defaultValue={baseUrlFor(s, prov)} placeholder={prov.base_url_hint}
+          <input className="mono" key={prov.id} defaultValue={baseUrlFor(s, prov)} placeholder={catalogText(t, prov.base_url_hint ?? "")}
             onBlur={(e) => ai.updateSettings(withBaseUrl(s, prov.id, e.target.value))}
             onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
         </label>
@@ -217,10 +219,10 @@ function Item({ item, live }: { item: ChatItem; live: boolean }) {
     case "tool":
       return (
         <>
-          <div className={`tool-chip ${item.status}`} title={[inputPreview(item.input), item.summary].filter(Boolean).join("\n→ ")}>
+          <div className={`tool-chip ${item.status}`} title={[inputPreview(item.input), diagnostic(t, item.summary)].filter(Boolean).join("\n→ ")}>
             {item.status === "running" ? <span className="mini-spin" /> : <Icon name={item.status === "ok" ? "check" : "close"} size={12} />}
             <span className="tool-name">{item.name}</span>
-            <span className="tool-sum">{item.status === "running" ? inputPreview(item.input, 80) : item.summary}</span>
+            <span className="tool-sum">{item.status === "running" ? inputPreview(item.input, 80) : diagnostic(t, item.summary)}</span>
           </div>
           {item.status === "ok" && !live && CONTROLLER_TOOLS.has(item.name) && (
             <button className="btn sm ai-file-card" onClick={() => useStore.getState().setDialog("controller")}>
@@ -241,9 +243,9 @@ function Item({ item, live }: { item: ChatItem; live: boolean }) {
         </figure>
       );
     case "notice":
-      return <div className="ai-notice"><Icon name="info" size={13} /> {item.text}</div>;
+      return <div className="ai-notice"><Icon name="info" size={13} /> {diagnostic(t, item.text)}</div>;
     case "error":
-      return <div className="alert error small">{item.text}</div>;
+      return <div className="alert error small">{diagnostic(t, item.text)}</div>;
   }
 }
 
@@ -301,7 +303,7 @@ function Composer({ missing }: { missing: string | null }) {
     <div className="ai-compose">
       {missing === "key" && prov && (
         <div className="ai-needs">
-          <Icon name="key" size={14} /> <span className="grow">{t("ai.needsKey", { provider: prov.name })}</span>
+          <Icon name="key" size={14} /> <span className="grow">{t("ai.needsKey", { provider: catalogText(t, prov.name) })}</span>
           <button className="btn sm" onClick={() => ai.setSettingsOpen(true)}>{t("ai.setup")}</button>
         </div>
       )}
@@ -324,7 +326,7 @@ function Composer({ missing }: { missing: string | null }) {
           </button>
         )}
       </div>
-      {prov && <p className="ai-privacy"><Icon name="lock" size={11} /> {t("ai.privacy", { provider: prov.name })}</p>}
+      {prov && <p className="ai-privacy"><Icon name="lock" size={11} /> {t("ai.privacy", { provider: catalogText(t, prov.name) })}</p>}
     </div>
   );
 }

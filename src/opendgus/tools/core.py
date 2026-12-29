@@ -126,9 +126,11 @@ def search_icons(query: str, limit: int = 30) -> list[str]:
 # ======================================================================= project
 
 def create_project(folder: str, name: str = "Untitled", profile: str = "", width: int = 0, height: int = 0,
-                   template: str = "") -> dict:
+                   template: str = "", language: str = "en") -> dict:
     """Create a new project folder and make it current. Give a DWIN part number/profile id (profile) OR a custom
-    width/height. Optionally start from a template id (see list_templates). Fails if project.json already exists."""
+    width/height. Optionally start from a template id (see list_templates). Use language="ru" for Russian
+    captions. Fails if project.json already exists."""
+    from ..templates._localize import localize_design
     f = Path(folder).expanduser()
     if (f / "project.json").exists():
         raise ToolError(f"{f} already contains a project; use open_project")
@@ -142,7 +144,9 @@ def create_project(folder: str, name: str = "Untitled", profile: str = "", width
     else:
         disp = Display.from_profile(profile) if profile else Display.custom(width or 800, height or 480)
         p = Project(display=disp)
-    p.name = name if name != "Untitled" or not template else p.name
+    p = localize_design(p, language, template)
+    if name != "Untitled":
+        p.name = name
     SESSION.folder = f
     SESSION.save(p)
     return {"folder": str(f), **_summary(p)}
@@ -229,7 +233,7 @@ def set_theme(colors: Optional[dict[str, str]] = None, font: str = "", radius: O
 
 def set_screensaver(image: str = "", enabled: Optional[bool] = None, timeout_s: Optional[int] = None,
                     frame_ms: Optional[int] = None, wake_page: Optional[int] = None,
-                    brightness: Optional[int] = None, remove: bool = False) -> dict:
+                    brightness: Optional[int] = None, remove: bool = False, language: str = "en") -> dict:
     """Screensaver shown by the controller after timeout_s without a touch (a touch goes back). image: assets/...
     picture or animated GIF (absolute paths are copied in); it (re)builds the screensaver page(s). wake_page -1 =
     back to the page that was showing; brightness -1 = unchanged. remove=True deletes the pages. The stock display
@@ -243,7 +247,7 @@ def set_screensaver(image: str = "", enabled: Optional[bool] = None, timeout_s: 
             try:
                 SS.apply(p, SESSION.require(), image, timeout_s=timeout_s, frame_ms=frame_ms,
                          wake_page=None if wake_page in (None, -1) else wake_page,
-                         brightness=None if brightness in (None, -1) else brightness)
+                         brightness=None if brightness in (None, -1) else brightness, language=language)
             except (FileNotFoundError, OSError) as e:
                 raise ToolError(f"cannot use {image!r} as screensaver: {e}")
         ss = p.screensaver.model_dump()
@@ -787,7 +791,7 @@ def flash_controller(port: str, board: str = "", confirm: bool = False) -> dict:
 
 
 def create_controller_sample(sample: str, board: str, folder: str, profile: str = "", width: int = 0,
-                             height: int = 0) -> dict:
+                             height: int = 0, language: str = "en") -> dict:
     """Create a new project folder from a sample (see list_controller_samples) with its controller code for
     `board`, and make it current."""
     from ..codegen import samples as SM
@@ -799,7 +803,7 @@ def create_controller_sample(sample: str, board: str, folder: str, profile: str 
         if profile:
             d = Display.from_profile(profile)
             w, h = d.width, d.height
-        out = SM.create_sample(sample, bid, f, w, h, profile or None)
+        out = SM.create_sample(sample, bid, f, w, h, profile or None, language=language)
     except (KeyError, ValueError, FileExistsError) as e:
         raise ToolError(str(e))
     SESSION.folder = f
@@ -817,14 +821,17 @@ def list_templates() -> list[dict]:
     return [{"id": k, "title": t.TITLE, "description": t.DESCRIPTION} for k, t in sorted(TEMPLATES.items())]
 
 
-def apply_template(template: str) -> dict:
-    """Replace the current project's pages, variables and theme with a template scaled to the current display."""
+def apply_template(template: str, language: str = "en") -> dict:
+    """Replace the current pages, variables and theme with a template scaled to the display.
+    Use language="ru" to generate Russian captions for the new design."""
     from ..templates import TEMPLATES
+    from ..templates._localize import localize_design
     if template not in TEMPLATES:
         raise ToolError(f"unknown template {template!r}")
     with SESSION.lock:
         p = SESSION.load()
         t = TEMPLATES[template].build(p.display.width, p.display.height)
+        t = localize_design(t, language, template)
         t.display, t.name = p.display, p.name
         SESSION.save(t)
         return _summary(t)

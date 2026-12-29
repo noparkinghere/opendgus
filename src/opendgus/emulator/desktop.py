@@ -11,8 +11,8 @@ from .link import Link
 
 def launch_command():
     """Launch only a local installation or a path selected by the native file picker."""
-    name = "OpenDGUS_Buds.exe" if sys.platform == "win32" else "OpenDGUS_Buds"
-    config = os.getenv("OPENDGUS_BUDS_CONFIG")
+    name = "OpenDGUS_Device.exe" if sys.platform == "win32" else "OpenDGUS_Device"
+    config = os.getenv("OPENDGUS_DEVICE_CONFIG")
     if config and Path(config).is_file():
         selected = Path(Path(config).read_text(encoding="utf-8").strip())
         if selected.is_absolute() and selected.name == name and selected.is_file():
@@ -20,12 +20,12 @@ def launch_command():
     root = os.getenv("OPENDGUS_APP_DIR")
     if root:
         here = Path(root)
-        for path in (here / "OpenDGUS_Buds" / name, here.parent / "OpenDGUS_Buds" / name, here / name):
+        for path in (here / "OpenDGUS_Device" / name, here.parent / "OpenDGUS_Device" / name, here / name):
             if path.is_file():
                 return [str(path)]
-    if not getattr(sys, "frozen", False) and (Path(__file__).parents[2] / "opendgus_buds").is_dir():
-        return [sys.executable, "-m", "opendgus_buds"]
-    raise FileNotFoundError("OpenDGUS_Buds")
+    if not getattr(sys, "frozen", False) and (Path(__file__).parents[2] / "opendgus_device").is_dir():
+        return [sys.executable, "-m", "opendgus_device"]
+    raise FileNotFoundError("OpenDGUS_Device")
 
 
 async def run_uart(socket, reader, writer):
@@ -75,8 +75,8 @@ async def serve_desktop(socket, mode, lang="en"):
     try:
         if mode == "desktop":
             child = await asyncio.create_subprocess_exec(
-                *launch_command(), env={**os.environ, "OPENDGUS_BUDS_PAIR": code,
-                                       "OPENDGUS_BUDS_LANG": lang, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
+                *launch_command(), env={**os.environ, "OPENDGUS_DEVICE_PAIR": code,
+                                       "OPENDGUS_DEVICE_LANG": lang, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
                 **({"creationflags": 0x08000000} if sys.platform == "win32" else {}))
             tasks.append(asyncio.create_task(child.wait()))
         else:

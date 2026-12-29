@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useTranslation } from "react-i18next";
+import { catalogText, localizeControl } from "../lib/catalogLocale";
 import { arrangeItems, AlignMode, duplicateItems, isControl, isLine, Item, makePreset, removeItems, updateItems, updatePage } from "../lib/project";
 import { JsonSchema } from "../lib/types";
 import { FieldDesc, rawSpecToSchema, schemaToFields, splitAdvanced } from "../lib/schemaForm";
@@ -89,7 +90,8 @@ function ItemProperties({ it }: { it: Item }) {
 
   const ctl = isControl(it) ? (it as Control) : null;
   const widget = ctl ? catalog.widgets.find((w) => w.type === ctl.type) : null;
-  const dgus = ctl?.type.startsWith("raw:") ? catalog.dgus_controls.find((d) => d.type === ctl.type) : null;
+  const spec = ctl?.type.startsWith("raw:") ? catalog.dgus_controls.find((d) => d.type === ctl.type) : null;
+  const dgus = spec && localizeControl(t, spec);
   const title = widget ? t(`widgets.${widget.type}.title`, { defaultValue: widget.title }) : dgus ? dgus.title : t(`insert.el.${it.type}`, { defaultValue: it.type });
   const description = widget ? t(`widgets.${widget.type}.desc`, { defaultValue: widget.description }) : dgus?.description;
   const [basic, adv] = splitAdvanced(fields);
@@ -112,7 +114,8 @@ function ItemProperties({ it }: { it: Item }) {
         <button className="icon-btn sm danger" title={`${t("common.delete")} (Del)`} onClick={() => st().commit(removeItems(st().project!, [it.id]))}><Icon name="trash" /></button>
       </div>
       {description && <p className="props-desc">{description}</p>}
-      {widget?.runtime_input && <p className="muted small">{widget.runtime_input}</p>}
+      {widget?.runtime_input && <p className="muted small">{catalogText(t, widget.runtime_input)}</p>}
+      {ctl?.type === "live_text" && ctl.props.encode_mode === 5 && <p className="muted small">{t("fields.unicodeHint")}</p>}
       <SavePreset ids={[it.id]} />
 
       <h4 className="group-title">{t("props.layout")}</h4>
@@ -147,13 +150,13 @@ function ItemProperties({ it }: { it: Item }) {
 
       {fields.length > 0 && <h4 className="group-title">{ctl ? t("props.widget") : t("props.style")}</h4>}
       {loading && <div className="muted small">{t("common.loading")}</div>}
-      <SchemaForm fields={basic} value={values} onChange={onFormChange} />
+      <SchemaForm fields={basic} value={values} raw={!!dgus} onChange={onFormChange} />
       {adv.length > 0 && (
         <>
           <button className="expert-toggle" onClick={() => setShowAdv(!showAdv)}>
             <Icon name={showAdv ? "down" : "arrowRight"} size={14} /> {t("props.advanced")} <span className="count">{adv.length}</span>
           </button>
-          {showAdv && <SchemaForm fields={adv} value={values} onChange={onFormChange} />}
+          {showAdv && <SchemaForm fields={adv} value={values} raw={!!dgus} onChange={onFormChange} />}
         </>
       )}
     </div>
@@ -226,7 +229,7 @@ function PageProperties() {
       <dl className="specs">
         <dt>{t("props.resolution")}</dt><dd>{d.width} × {d.height}</dd>
         <dt>{t("props.profile")}</dt><dd>{d.profile ?? t("wizard.custom")}</dd>
-        <dt>CPU</dt><dd>{d.cpu} · {d.flash_mb} MB</dd>
+        <dt>CPU</dt><dd>{d.cpu} · {d.flash_mb} {t("common.mb")}</dd>
       </dl>
       <Row label={t("props.backlight")}>
         <NumberInput value={d.backlight} min={0} max={100} onChange={(n) => n !== null && st().commit({ ...st().project!, display: { ...st().project!.display, backlight: n } }, "backlight")} />

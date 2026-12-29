@@ -1,6 +1,8 @@
+import type { TFunction } from "i18next";
 // Project settings: backlight / auto-dim (done by the display) and the screensaver (switched by the controller).
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { diagnostic } from "../lib/diagnostics";
 import { bridge } from "../lib/api";
 import type { Screensaver, Standby } from "../lib/types";
 import { useStore } from "../store";
@@ -13,21 +15,23 @@ const SAVER_DEFAULT: Screensaver = { enabled: false, timeout_s: 120, page: null,
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** 90 -> "1 min 30 s" */
-export function formatSeconds(s: number): string {
-  if (s < 60) return `${s} s`;
+function formatSeconds(s: number, t: TFunction): string {
+  const sec = t("common.sec"), min = t("common.min"), hour = t("common.hour");
+  if (s < 60) return `${s} ${sec}`;
   const m = Math.floor(s / 60), r = s % 60;
-  if (m < 60) return r ? `${m} min ${r} s` : `${m} min`;
+  if (m < 60) return r ? `${m} ${min} ${r} ${sec}` : `${m} ${min}`;
   const h = Math.floor(m / 60), rm = m % 60;
-  return rm ? `${h} h ${rm} min` : `${h} h`;
+  return rm ? `${h} ${hour} ${rm} ${min}` : `${h} ${hour}`;
 }
 
 function Seconds({ value, min, max, presets, onChange }: { value: number; min: number; max: number; presets: number[]; onChange: (n: number) => void }) {
+  const { t } = useTranslation();
   return (
     <span className="row gap-sm wrap sec-field">
       <NumberInput value={value} min={min} max={max} onChange={(n) => n !== null && onChange(n)} />
-      <span className="unit">s</span>
+      <span className="unit">{t("common.sec")}</span>
       {presets.filter((p) => p >= min && p <= max).map((p) => (
-        <button key={p} type="button" className={`chip tiny ${p === value ? "on" : ""}`} onClick={() => onChange(p)}>{formatSeconds(p)}</button>
+        <button key={p} type="button" className={`chip tiny ${p === value ? "on" : ""}`} onClick={() => onChange(p)}>{formatSeconds(p, t)}</button>
       ))}
     </span>
   );
@@ -44,7 +48,7 @@ function Percent({ value, onChange }: { value: number; onChange: (n: number) => 
 }
 
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const project = useStore((s) => s.project)!;
   const folder = useStore((s) => s.folder);
   const api = useStore((s) => s.api);
@@ -69,9 +73,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setErr(null);
     try {
-      await st().applyTool("set_screensaver", args);
+      await st().applyTool("set_screensaver", { ...args, language: i18n.resolvedLanguage });
     } catch (e) {
-      setErr(errText(e));
+      setErr(diagnostic(t, errText(e)));
     } finally {
       setBusy(false);
     }
@@ -79,7 +83,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
 
   const chooseImage = async () => {
     if (!folder) return;
-    const file = await bridge.openImage(t("settings.chooseImage"));
+    const file = await bridge.openImage(t("settings.chooseImage"), t("common.images"));
     if (!file) return;
     const src = await bridge.importAsset(folder, file);
     await tool({ image: src });
@@ -150,7 +154,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           {frames > 1 && (
             <Row label={t("settings.frameTime")}>
               <span className="row gap-sm sec-field"><NumberInput value={ss.frame_ms} min={8} max={2040} onChange={(n) => n !== null && setSaver({ frame_ms: n }, "frame")} />
-              <span className="unit">ms</span>
+              <span className="unit">{t("common.ms")}</span>
               <button className="btn sm ghost" disabled={busy} onClick={() => void tool({ frame_ms: ss.frame_ms })}>{t("settings.applyFrame")}</button></span>
             </Row>
           )}

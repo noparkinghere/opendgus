@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { diagnostic } from "../lib/diagnostics";
 import { bridge, type Api } from "../lib/api";
 import type { Session } from "../lib/stm32";
 import { Icon } from "./Icons";
@@ -50,13 +51,13 @@ export function RunDevice({ api, onWrite }: { api: Api; onWrite: () => void }) {
     if (next === "external") void scan();
   };
 
-  const chooseBuds = async () => {
+  const chooseDevice = async () => {
     setChoosing(true);
     try {
-      const file = await bridge.chooseBuds?.(t("stm32.chooseBuds"));
+      const file = await bridge.chooseDevice?.(t("stm32.chooseDevice"));
       if (file) select("desktop");
     } catch {
-      setError(t("stm32.missingBuds"));
+      setError(t("stm32.missingDevice"));
     } finally {
       setChoosing(false);
     }
@@ -90,7 +91,9 @@ export function RunDevice({ api, onWrite }: { api: Api; onWrite: () => void }) {
             setTraffic(prev => [...frames.reverse(), ...prev].slice(0, 100));
           }
         } else if (msg.type === "error") {
-          setError(msg.message === "OpenDGUS_Buds" ? t("stm32.missingBuds") : msg.message);
+          if (msg.message === "OpenDGUS_Device") setError(t("stm32.missingDevice"));
+          else if (msg.message === "STM32 pairing timed out") setError(t("stm32.pairFailed"));
+          else setError(diagnostic(t, msg.message));
         }
       };
       ws.onclose = e => {
@@ -121,18 +124,18 @@ export function RunDevice({ api, onWrite }: { api: Api; onWrite: () => void }) {
     </label>
     <select aria-label={t("stm32.device")} value={mode} disabled={choosing} onChange={e => select(e.target.value as Mode)}>
       <option value="touch">{t("stm32.touch")}</option>
-      <option value="desktop">OpenDGUS_Buds · STM32</option>
+      <option value="desktop">OpenDGUS_Device · STM32</option>
       <option value="external">{t("stm32.hardware")}</option>
     </select>
     {mode === "touch" && <>
       <button className="btn" disabled={choosing} onClick={() => select("desktop")}>
-        <Icon name="chip" />{t("stm32.launchBuds")}
+        <Icon name="chip" />{t("stm32.launchDevice")}
       </button>
       <span className="small muted">{t("stm32.touchHint")}</span>
       <div className="row gap">
         <button className="link small" disabled={choosing} onClick={() => select("desktop", true)}>{t("stm32.pairOpen")}</button>
-        {bridge.chooseBuds && <button className="link small" disabled={choosing} onClick={chooseBuds}>
-          {t("stm32.chooseBuds")}</button>}
+        {bridge.chooseDevice && <button className="link small" disabled={choosing} onClick={chooseDevice}>
+          {t("stm32.chooseDevice")}</button>}
       </div>
     </>}
     {mode === "external" && <>
@@ -154,7 +157,7 @@ export function RunDevice({ api, onWrite }: { api: Api; onWrite: () => void }) {
       <label className="small">{t("stm32.code")}<input readOnly onFocus={e => e.target.select()} value={pairCode} /></label>
       <span className="small muted">{t("stm32.codeHint")}</span>
     </>}
-    {session && <span className="mono small">{session.baud} · 8N1 · CRC16 {session.crc ? "ON" : "OFF"}</span>}
+    {session && <span className="mono small">{session.baud} · 8N1 · CRC16 {t(session.crc ? "stm32.crcOn" : "stm32.crcOff")}</span>}
     {session && !session.upload && <span className="small">{t("stm32.noUpload")}</span>}
     {connection && <button className="btn sm" onClick={() => select(mode === "external" ? "external" : "touch")}>
       {t("stm32.disconnect")}</button>}

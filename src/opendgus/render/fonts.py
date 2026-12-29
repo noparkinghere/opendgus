@@ -52,6 +52,18 @@ def load_font(name: str | None, size: int, weight: str = "regular", base: str | 
     return ImageFont.truetype(font_path(name, weight, base), size)
 
 
+def fit_text_size(text: str, width: float, size: int, font: str | None, weight: str,
+                  icon: bool = False) -> int:
+    """Largest caption size that fits, down to the minimum supported 4 pixels."""
+    # An icon beside a button caption takes size + 6 pixels plus a 10 px gap.
+    while size > 4:
+        face = load_font(font, size, weight)
+        if max(face.getlength(line) for line in text.split("\n")) + (size + 16 if icon else 0) <= width:
+            break
+        size -= 1
+    return size
+
+
 @lru_cache(maxsize=1)
 def icon_names() -> dict[str, int]:
     return json.loads((DATA / "icons" / "tabler-icons.json").read_text())

@@ -98,6 +98,9 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 export const useStore = create<State>((set, get) => {
   const keepSelection = (p: Project, ids: string[]) => ids.filter((id) => findItem(p, id));
 
+  const validPage = (project: Project, id: number) =>
+    project.pages.some((p) => p.id === id) ? id : project.pages[0]?.id ?? 0;
+
   const scheduleSave = () => {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => void get().flushSave(), 150);
@@ -113,7 +116,7 @@ export const useStore = create<State>((set, get) => {
 
   const adopt = (folder: string, project: Project) => {
     savedJson = JSON.stringify(project);
-    const pageId = project.pages.some((p) => p.id === get().pageId) ? get().pageId : project.pages[0]?.id ?? 0;
+    const pageId = validPage(project, get().pageId);
     set({ folder, project, pageId, saveState: "saved" });
   };
 
@@ -259,6 +262,7 @@ export const useStore = create<State>((set, get) => {
       if (!cur || next === cur) return;
       set((s) => ({
         project: next,
+        pageId: validPage(next, s.pageId),
         history: record(s.history, cur, coalesce),
         selection: keepSelection(next, s.selection),
         saveState: s.saveState === "saving" ? "saving" : "pending",
@@ -285,7 +289,10 @@ export const useStore = create<State>((set, get) => {
       if (!project) return;
       const r = hUndo(history, project);
       if (!r) return;
-      set((s) => ({ history: r[0], project: r[1], selection: keepSelection(r[1], s.selection), saveState: "pending" }));
+      set((s) => ({
+        history: r[0], project: r[1], pageId: validPage(r[1], s.pageId),
+        selection: keepSelection(r[1], s.selection), saveState: "pending",
+      }));
       scheduleSave();
     },
 
@@ -294,7 +301,10 @@ export const useStore = create<State>((set, get) => {
       if (!project) return;
       const r = hRedo(history, project);
       if (!r) return;
-      set((s) => ({ history: r[0], project: r[1], selection: keepSelection(r[1], s.selection), saveState: "pending" }));
+      set((s) => ({
+        history: r[0], project: r[1], pageId: validPage(r[1], s.pageId),
+        selection: keepSelection(r[1], s.selection), saveState: "pending",
+      }));
       scheduleSave();
     },
 
@@ -337,8 +347,10 @@ export const useStore = create<State>((set, get) => {
     refreshPreview(immediate = false) {
       clearTimeout(previewTimer);
       const seq = ++previewSeq;
-      const { api, pageId, project } = get();
-      if (!api || !project?.pages.some((p) => p.id === pageId)) {
+      const { api, pageId, project, saveState } = get();
+      // The preview endpoint renders the saved file. A new or duplicated page
+      // becomes available only after flushSave schedules the next preview.
+      if (!api || !project?.pages.some((p) => p.id === pageId) || saveState === "pending" || saveState === "saving") {
         set({ previewLoading: false });
         return;
       }

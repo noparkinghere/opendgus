@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { diagnostic } from "../lib/diagnostics";
 import { bridge } from "../lib/api";
 import type { Profile } from "../lib/types";
 import { useStore } from "../store";
@@ -34,7 +35,7 @@ export function Welcome() {
     try {
       await openProject(folder);
     } catch (e) {
-      toast(t("welcome.openFailed", { error: (e as Error).message }), "error");
+      toast(t("welcome.openFailed", { error: diagnostic(t, (e as Error).message) }), "error");
       await bridge.recentRemove(folder);
       setRecent(await bridge.recentList());
     } finally {
@@ -58,7 +59,7 @@ export function Welcome() {
         "import_legacy_project", { source, destination });
       setLegacyReport(result);
     } catch (e) {
-      toast(t("welcome.importFailed", { error: (e as Error).message }), "error");
+      toast(t("welcome.importFailed", { error: diagnostic(t, (e as Error).message) }), "error");
     } finally { setBusy(false); }
   };
 
@@ -67,7 +68,7 @@ export function Welcome() {
       <div className="welcome-top">
         <div className="brand">
           <div className="brand-mark"><Icon name="logo" size={22} /></div>
-          <span>OpenDGUS</span>
+          <span>OpenDGUS_Host</span>
         </div>
         <LangSwitch />
       </div>
@@ -101,7 +102,7 @@ export function Welcome() {
                 <div className="recent-icon"><Icon name="display" size={20} /></div>
                 <div className="recent-text">
                   <div className="recent-name">{r.name}</div>
-                  <div className="recent-path">{r.folder}</div>
+                  <div className="recent-path" title={r.folder}>{r.folder}</div>
                 </div>
                 <div className="recent-date">{new Date(r.opened).toLocaleDateString(i18n.language)}</div>
               </button>
@@ -114,7 +115,7 @@ export function Welcome() {
         footer={<button className="btn primary" onClick={() => { const folder = legacyReport.folder; setLegacyReport(null); void open(folder); }}>
           {t("welcome.openImported")}</button>}>
         <p>{t("welcome.importSummary", { pages: legacyReport.pages, controls: legacyReport.controls })}</p>
-        {legacyReport.issues.length > 0 && <ul className="issue-list">{legacyReport.issues.map((issue, i) => <li key={i} className="issue warning">{issue}</li>)}</ul>}
+        {legacyReport.issues.length > 0 && <ul className="issue-list">{legacyReport.issues.map((issue, i) => <li key={i} className="issue warning" title={issue}>{diagnostic(t, issue)}</li>)}</ul>}
       </Modal>}
     </div>
   );
@@ -126,7 +127,7 @@ function slug(name: string) {
 }
 
 function NewProjectWizard({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const catalog = useStore((s) => s.catalog)!;
   const api = useStore((s) => s.api);
   const createProject = useStore((s) => s.createProject);
@@ -155,7 +156,9 @@ function NewProjectWizard({ onClose }: { onClose: () => void }) {
   const baseH = profile ? profile.height : custom.h;
   const [W, H] = portrait ? [Math.min(baseW, baseH), Math.max(baseW, baseH)] : [baseW, baseH];
   const sep = parent.includes("\\") ? "\\" : "/";
-  const projName = name.trim() || (template ? catalog.templates.find((x) => x.id === template)?.title ?? "" : "") || t("wizard.untitled");
+  const selectedTemplate = catalog.templates.find((x) => x.id === template);
+  const templateTitle = selectedTemplate ? t(`templates.${template}.title`, { defaultValue: selectedTemplate.title }) : "";
+  const projName = name.trim() || templateTitle || t("wizard.untitled");
   const folder = parent ? `${parent.replace(/[\\/]+$/, "")}${sep}${slug(projName)}` : "";
 
   const create = async () => {
@@ -170,10 +173,10 @@ function NewProjectWizard({ onClose }: { onClose: () => void }) {
         profile: profile && !rotated ? profile.id : "",
         width: profile && !rotated ? 0 : W,
         height: profile && !rotated ? 0 : H,
-        template,
+        template, language: i18n.resolvedLanguage,
       }, rotated && profile ? { profile: profile.id, flash_mb: profile.flash_mb, cpu: profile.cpu } : undefined);
     } catch (e) {
-      setError((e as Error).message);
+      setError(diagnostic(t, (e as Error).message));
       setBusy(false);
     }
   };
@@ -262,7 +265,7 @@ function NewProjectWizard({ onClose }: { onClose: () => void }) {
             )}
             {profile && (
               <dl className="specs">
-                <dt>{t("wizard.flash")}</dt><dd>{profile.flash_mb} MB</dd>
+                <dt>{t("wizard.flash")}</dt><dd>{profile.flash_mb} {t("common.mb")}</dd>
                 <dt>CPU</dt><dd>{profile.cpu}</dd>
               </dl>
             )}
@@ -278,7 +281,7 @@ function NewProjectWizard({ onClose }: { onClose: () => void }) {
           </button>
           {catalog.templates.map((tp) => (
             <button key={tp.id} className={`template-card ${template === tp.id ? "selected" : ""}`} onClick={() => setTemplate(tp.id)}>
-              <TemplateThumb id={tp.id} w={W} h={H} url={api ? api.templateUrl(tp.id, W, H, Math.min(1, 480 / W, 260 / H)) : null} />
+              <TemplateThumb id={tp.id} w={W} h={H} url={api ? api.templateUrl(tp.id, W, H, Math.min(1, 480 / W, 260 / H), 0, i18n.resolvedLanguage) : null} />
               <div className="template-title">{t(`templates.${tp.id}.title`, { defaultValue: tp.title })}</div>
               <div className="template-desc">{t(`templates.${tp.id}.desc`, { defaultValue: tp.description })}</div>
             </button>
@@ -306,7 +309,7 @@ function NewProjectWizard({ onClose }: { onClose: () => void }) {
             <span className="chip">{W}×{H}</span>
             {profile && <span className="chip">{profile.id}</span>}
             {profile && portrait && W !== profile.width && <span className="chip warn-chip">{t("wizard.portraitChip")}</span>}
-            <span className="chip">{template ? catalog.templates.find((x) => x.id === template)?.title : t("wizard.blank")}</span>
+            <span className="chip">{templateTitle || t("wizard.blank")}</span>
           </div>
           {error && <div className="alert error">{error}</div>}
         </div>

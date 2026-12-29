@@ -6,6 +6,8 @@ from typing import Literal
 from PIL import Image
 from pydantic import Field
 
+from ..formats.specs.text import ENCODINGS
+from ..render.fonts import fit_text_size
 from .base import Props, Record, Widget, touch_area, widget
 
 
@@ -18,6 +20,9 @@ class LiveTextProps(Props):
     color: str = "text"
     font_x: int = Field(12, ge=4, le=64)
     font_y: int = Field(24, ge=8, le=128)
+    encode_mode: Literal[0, 1, 2, 3, 4, 5] = Field(
+        0, description="Text encoding", json_schema_extra={"enumNames": list(ENCODINGS.values())})
+    font1: int = Field(0, ge=0, le=255, description="Font library for non-ASCII")
     align: Literal["left", "center", "right"] = "left"
 
 
@@ -40,7 +45,7 @@ class LiveText(Widget):
             raise ValueError("live_text needs a text variable")
         return [Record("text_display", dict(vp=ctx.require_var(c), x=c.x, y=c.y, x1=c.x, y1=c.y,
                                             x2=c.x+c.w, y2=c.y+c.h, text_len=var.length,
-                                            font_x=p.font_x, font_y=p.font_y,
+                                            font_x=p.font_x, font_y=p.font_y, encode_mode=p.encode_mode, font1=p.font1,
                                             h_align={"left": 0, "right": 1, "center": 2}[p.align],
                                             color=_rgb565(ctx, p.color)))]
 
@@ -118,8 +123,10 @@ class Choice(Widget):
         p = self.props(c)
         im = Image.new("RGB", (width, c.h), ctx.rgb(p.color if selected else p.background))
         r = ctx.local_renderer()
-        r.text(im, (0, 0, width, c.h), label, None, max(10, min(c.h // 3, width // max(3, len(label)))),
-               "semibold", "on_primary" if selected else p.text_color, "center", "middle")
+        fs = max(10, min(c.h // 3, width // max(3, len(label))))
+        fs = fit_text_size(label, width - 4, fs, None, "semibold")
+        r.text(im, (0, 0, width, c.h), label, None, fs, "semibold",
+               "on_primary" if selected else p.text_color, "center", "middle")
         return im
 
     def draw(self, ctx, c, img, pressed=False):

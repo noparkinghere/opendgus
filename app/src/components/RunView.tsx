@@ -2,6 +2,7 @@
 // hold_ms), the side table shows the variables and lets you write them as the MCU would.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { diagnostic } from "../lib/diagnostics";
 import { RunDevice } from "./RunDevice";
 import { Change, fitSize, holdMs, parseCaption, parseTapScript, parseVarValue, toDevice } from "../lib/emulator";
 import type { Project, Standby } from "../lib/types";
@@ -38,7 +39,7 @@ function enqueue<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 export function RunView() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const api = useStore((s) => s.api)!;
   const project = useStore((s) => s.project)!;
   const W = project.display.width;
@@ -77,12 +78,12 @@ export function RunView() {
 
   const runTool = <T,>(name: string, args?: Record<string, unknown>, timeout = 15000) =>
     api.tool<T>(name, args, AbortSignal.timeout(timeout));
-  const runError = (e: unknown) => e instanceof DOMException && e.name === "TimeoutError" ? t("run.timeout") : errText(e);
+  const runError = (e: unknown) => e instanceof DOMException && e.name === "TimeoutError" ? t("run.timeout") : diagnostic(t, errText(e));
 
   const addLog = (text: string, caption?: string, setName?: string, isError = false) => {
     const info = parseCaption(caption, setName);
     if (info.page !== null) setPage(info.page);
-    setLog((l) => [{ key: ++seq.current, time: new Date().toLocaleTimeString(), text, page: info.page, changes: info.changes, error: isError }, ...l].slice(0, 200));
+    setLog((l) => [{ key: ++seq.current, time: new Date().toLocaleTimeString(i18n.language), text, page: info.page, changes: info.changes, error: isError }, ...l].slice(0, 200));
   };
 
   const refreshState = async () => {

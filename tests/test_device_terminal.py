@@ -4,7 +4,7 @@ import socket
 import pytest
 import serial
 
-from opendgus_buds.controller_port import Controller, encode_raw
+from opendgus_device.controller_port import Controller, encode_raw
 
 
 def controller(port):

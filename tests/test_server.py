@@ -68,6 +68,7 @@ def test_tools_and_editing_flow(tmp_path):
     bad = dict(proj, display={**proj["display"], "width": -5})
     assert c.put("/api/project", json=bad).status_code == 400
 
+    assert c.get("/api/preview/99.png").status_code == 404
     png = c.get("/api/preview/0.png?scale=0.5")
     assert png.status_code == 200 and png.headers["content-type"] == "image/png" and png.content[:4] == b"\x89PNG"
 

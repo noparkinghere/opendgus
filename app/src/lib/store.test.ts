@@ -115,6 +115,26 @@ describe("editor persistence", () => {
     expect(store()).toMatchObject({ project: null, folder: null, saveState: "saved" });
   });
 
+  it("previews newly added pages only once their save finishes", async () => {
+    const write = deferred<Awaited<ReturnType<Api["putProject"]>>>();
+    api.putProject.mockReturnValueOnce(write.promise);
+    const next = { ...project, pages: [...project.pages, { ...project.pages[0], id: 2, name: "Температура" }] };
+    store().commit(next);
+    store().setPage(2);
+    expect(api.preview).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(150);
+    expect(api.putProject).toHaveBeenCalledOnce();
+    store().setPage(1);
+    store().setPage(2);
+    expect(api.preview).not.toHaveBeenCalled();
+    write.resolve({ ok: true, project: next });
+    await vi.advanceTimersByTimeAsync(121);
+    expect(api.preview).toHaveBeenCalledExactlyOnceWith(2);
+    store().undo();
+    expect(store().pageId).toBe(0);
+    expect(store().project?.pages).toHaveLength(2);
+  });
+
   it("discards a stale preview while its replacement is still debouncing", async () => {
     const first = deferred<Awaited<ReturnType<Api["preview"]>>>();
     api.preview.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ url: "blob:new", issues: [] });

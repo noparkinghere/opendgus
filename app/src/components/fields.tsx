@@ -1,6 +1,7 @@
 // Form controls used by the schema-driven Properties panel.
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { catalogText } from "../lib/catalogLocale";
 import { defaultObject, FieldDesc } from "../lib/schemaForm";
 import { useStore } from "../store";
 import { Icon } from "./Icons";
@@ -184,11 +185,11 @@ export function VarField({ value, onChange, onCreate }: { value: string | null; 
 
 // ------------------------------------------------------------------ schema-driven form
 
-export function SchemaForm({ fields, value, onChange }: { fields: FieldDesc[]; value: Record<string, any>; onChange: (v: Record<string, any>, key: string) => void }) {
+export function SchemaForm({ fields, value, onChange, raw }: { raw?: boolean; fields: FieldDesc[]; value: Record<string, any>; onChange: (v: Record<string, any>, key: string) => void }) {
   return (
     <>
       {fields.map((f) => (
-        <FieldEditor key={f.key} field={f} value={value?.[f.key]}
+        <FieldEditor key={f.key} field={f} raw={raw} value={value?.[f.key]}
           onChange={(v) => {
             const next = { ...(value || {}) };
             if (v === undefined) delete next[f.key];
@@ -200,11 +201,12 @@ export function SchemaForm({ fields, value, onChange }: { fields: FieldDesc[]; v
   );
 }
 
-export function FieldEditor({ field: f, value, onChange }: { field: FieldDesc; value: any; onChange: OnChange }) {
+export function FieldEditor({ field: f, value, onChange, raw }: { raw?: boolean; field: FieldDesc; value: any; onChange: OnChange }) {
   const { t } = useTranslation();
   const v = value === undefined ? f.default : value;
-  const label = t(`fieldNames.${f.key}`, { defaultValue: f.label });
-  const hint = f.description;
+  const label = t(raw ? [`dgus.fields.${f.key}`, `fieldNames.${f.key}`] : `fieldNames.${f.key}`, { defaultValue: f.label });
+  const hint = f.description ? catalogText(t, f.description)
+    : raw ? t(`dgus.hints.${f.key}`, { defaultValue: label }) : undefined;
   switch (f.kind) {
     case "string":
       return <Row label={label} hint={hint}><input value={v ?? ""} placeholder={f.nullable ? t("fields.auto") : ""} onChange={(e) => onChange(f.nullable && e.target.value === "" ? null : e.target.value)} /></Row>;
@@ -214,25 +216,31 @@ export function FieldEditor({ field: f, value, onChange }: { field: FieldDesc; v
         <Row label={label} hint={hint}>
           <NumberInput value={v} nullable={f.nullable} min={f.min} max={f.max} integer={f.kind === "integer"}
             placeholder={f.nullable ? t("fields.auto") : ""} onChange={(n) => onChange(n)} />
-          {f.unit && <span className="unit">{f.unit}</span>}
+          {f.unit && <span className="unit">{catalogText(t, f.unit)}</span>}
         </Row>
       );
     case "boolean":
       return <Row label={label} hint={hint}><Switch checked={!!v} onChange={onChange} /></Row>;
-    case "enum":
+    case "enum": {
+      const options = f.enum!.map(o => ({
+        ...o,
+        label: raw ? catalogText(t, o.label) : t(`enum.${o.label}`, { defaultValue: o.label }),
+      }));
+      const selected = options.find(o => o.value === v);
       return (
-        <Row label={label} hint={hint}>
-          <select value={v === null || v === undefined ? "" : String(v)}
+        <Row label={label} hint={hint} wide={options.some(o => o.label.length > 21)}>
+          <select title={selected?.label} value={v === null || v === undefined ? "" : String(v)}
             onChange={(e) => {
               if (e.target.value === "") return onChange(null);
               const opt = f.enum!.find((o) => String(o.value) === e.target.value);
               onChange(opt?.value);
             }}>
             {(f.nullable || v === undefined || v === null) && <option value="">{f.nullable ? t("fields.auto") : "—"}</option>}
-            {f.enum!.map((o) => <option key={String(o.value)} value={String(o.value)}>{t(`enum.${o.label}`, { defaultValue: o.label })}</option>)}
+            {options.map((o) => <option key={String(o.value)} value={String(o.value)}>{o.label}</option>)}
           </select>
         </Row>
       );
+    }
     case "color":
       return <Row label={label} hint={hint}><ColorField value={v} nullable={f.nullable} onChange={onChange} /></Row>;
     case "icon":
@@ -267,7 +275,7 @@ export function FieldEditor({ field: f, value, onChange }: { field: FieldDesc; v
         <div className="prop-block">
           <div className="prop-block-head">
             <span>{label}</span>
-            <button type="button" className="icon-btn xs" title={t("common.add")} onClick={() => onChange([...list, "Option"])}><Icon name="plus" size={14} /></button>
+            <button type="button" className="icon-btn xs" title={t("common.add")} onClick={() => onChange([...list, t("fields.option")])}><Icon name="plus" size={14} /></button>
           </div>
           {list.map((item, i) => (
             <div key={i} className="row gap">

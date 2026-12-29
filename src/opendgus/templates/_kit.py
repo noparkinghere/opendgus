@@ -7,6 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..model import Control, Display, Icon, Page, Project, Rect, Text, Theme, Variable
+from ..render.fonts import fit_text_size, load_font
 
 
 @dataclass
@@ -60,10 +61,11 @@ def header(f: Frame, title: str, icon: str | None, tabs: list[tuple[str, int]] |
         els.append(Icon(name=icon, x=x, y=(f.header_h - S(44)) // 2, w=S(44), h=S(44), color="primary"))
         x += S(56)
     tsize = S(34)
-    els.append(Text(text=title, x=x, y=0, w=S(520), h=f.header_h if not subtitle else f.header_h * 6 // 10,
+    title_width = min(S(520), f.W - f.margin - x)
+    els.append(Text(text=title, x=x, y=0, w=title_width, h=f.header_h if not subtitle else f.header_h * 6 // 10,
                     size=tsize, weight="bold", valign="middle" if not subtitle else "bottom"))
     if subtitle:
-        els.append(Text(text=subtitle, x=x, y=f.header_h * 6 // 10 + S(2), w=S(520), h=S(26), size=S(18),
+        els.append(Text(text=subtitle, x=x, y=f.header_h * 6 // 10 + S(2), w=title_width, h=S(26), size=S(18),
                         color="muted"))
     ctrls: list = []
     if tabs:
@@ -73,6 +75,11 @@ def header(f: Frame, title: str, icon: str | None, tabs: list[tuple[str, int]] |
         tw = min(S(190), (avail - gap * (len(tabs) - 1)) // len(tabs))
         tw = max(tw, S(90))
         tx = f.W - f.margin - len(tabs) * tw - (len(tabs) - 1) * gap
+        # Keep the heading clear of the tabs, including longer translated captions.
+        for el in els:
+            if isinstance(el, Text):
+                el.w = max(1, min(el.w, tx - gap - x))
+                el.size = fit_text_size(el.text, el.w, el.size, el.font, el.weight)
         th = S(50)
         for i, (label, page) in enumerate(tabs):
             on = i == active
@@ -115,6 +122,22 @@ def page(pid: int, name: str, els: list, ctrls: list) -> Page:
 
 def var(name: str, init=0, decimals: int = 0, doc: str = "", type: str = "int16") -> Variable:
     return Variable(name=name, init=init, decimals=decimals, doc=doc, type=type)
+
+
+def num_w(h, digits, dec=0, unit="", weight="regular", us=None) -> int:
+    """Width a number widget needs at digit height h (mirrors the compiler check)."""
+    f = load_font(None, max(6, round(h * 1.12)), weight)
+    dw = int(max(f.getlength(c) for c in "0123456789")) + max(2, h // 30)
+    w = digits * dw + (int(f.getlength(".")) + max(4, h // 12) + dw * dec if dec else 0)
+    if unit:
+        w += int(load_font(None, us or max(10, h * 2 // 5), "regular").getlength(unit)) + 6
+    return w + 2
+
+
+def fit_h(w, h, *a, **k) -> int:
+    while h > 8 and num_w(h, *a, **k) > w:
+        h -= 1
+    return h
 
 
 def number(x, y, w, h, var_name, int_digits=3, unit="", weight="regular", align="right", **props) -> Control:

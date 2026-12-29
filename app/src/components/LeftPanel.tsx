@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { controlTitle } from "../lib/catalogLocale";
 import { isControl, Item, nextId, reorderItem, removeItems, updateItems } from "../lib/project";
 import type { Control, Page } from "../lib/types";
 import { currentPage, useStore } from "../store";
@@ -10,7 +11,7 @@ function itemLabel(it: Item, t: TFunction): string {
   if (isControl(it)) {
     const p = it.props || {};
     const l = p.label || p.text || "";
-    const type = it.type.startsWith("raw:") ? it.type.slice(4) : t(`widgets.${it.type}.title`, { defaultValue: it.type });
+    const type = it.type.startsWith("raw:") ? controlTitle(t, it.type) : t(`widgets.${it.type}.title`, { defaultValue: it.type });
     return l ? `${type} · ${l}` : type + (it.var ? ` · ${it.var}` : "");
   }
   const a = it as any;
@@ -99,7 +100,7 @@ function PagesSection() {
                 onBlur={(e) => rename(pg, e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setRenaming(null); }} />
             ) : (
-              <span className="row-label">{pg.name || t("pages.unnamed")}</span>
+              <span className="row-label" title={pg.name}>{pg.name || t("pages.unnamed")}</span>
             )}
             <span className="row-actions">
               <button className="icon-btn xs" title={t("pages.rename")} onClick={(e) => { e.stopPropagation(); setRenaming(pg.id); }}><Icon name="edit" size={14} /></button>
@@ -125,7 +126,7 @@ function LayersSection() {
     <div key={it.id} className={`list-row layer ${sel.has(it.id) ? "selected" : ""} ${it.visible === false ? "hidden-item" : ""}`}
       onClick={(e) => st().select([it.id], e.shiftKey || e.ctrlKey)}>
       <Icon name={itemIcon(it)} size={14} className="layer-icon" />
-      <span className="row-label">{itemLabel(it, t)}</span>
+      <span className="row-label" title={itemLabel(it, t)}>{itemLabel(it, t)}</span>
       <span className="row-id">{it.id}</span>
       <span className="row-actions">
         <button className="icon-btn xs" title={t("layers.forward")} onClick={(e) => { e.stopPropagation(); st().commit(reorderItem(st().project!, it.id, 1)); }}><Icon name="up" size={14} /></button>

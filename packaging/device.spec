@@ -5,7 +5,7 @@ import tomllib
 
 root = Path(SPECPATH).parent
 data = "opendgus/data/stm32"
-name = "OpenDGUS_Buds"
+name = "OpenDGUS_Device"
 version = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf8"))["project"]["version"]
 metadata = None
 if sys.platform == "win32":
@@ -17,17 +17,17 @@ if sys.platform == "win32":
         vi.StringFileInfo([vi.StringTable("040904B0", [vi.StringStruct(k, v) for k, v in fields.items()])]),
         vi.VarFileInfo([vi.VarStruct("Translation", [1033, 1200])])])
 a = Analysis(
-    [str(root / "packaging/entries/buds.py")],
+    [str(root / "packaging/entries/device.py")],
     pathex=[str(root / "src")],
-    datas=[(str(root / "packaging/icons/buds.png"), "opendgus_buds"),
-           (str(root / "packaging/icons/buds.ico"), "opendgus_buds"),
+    datas=[(str(root / "packaging/icons/device.png"), "opendgus_device"),
+           (str(root / "packaging/icons/device.ico"), "opendgus_device"),
            (str(root / "src" / data / "controller.bin"), data),
-           (str(root / "app/src/locales/*.json"), "opendgus_buds/locales"),
-           (str(root / "src/opendgus_buds/c"), "opendgus_buds/c"),
+           (str(root / "app/src/locales/*.json"), "opendgus_device/locales"),
+           (str(root / "src/opendgus_device/c"), "opendgus_device/c"),
            (str(root / "LICENSE"), ".")],
     hiddenimports=["encodings.gb2312"],
     excludes=["opendgus.emulator.engine", "PIL", "pytest", "numpy", "IPython", "PyInstaller"],
 )
 exe = EXE(PYZ(a.pure), a.scripts, [], exclude_binaries=True, name=name, version=metadata,
-          console=False, icon=str(root / "packaging/icons/buds.ico"), upx=False)
+          console=False, icon=str(root / "packaging/icons/device.ico"), upx=False)
 coll = COLLECT(exe, a.binaries, a.datas, name=name, upx=False)

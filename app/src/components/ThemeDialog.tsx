@@ -49,7 +49,7 @@ export function ThemeDialog({ onClose }: { onClose: () => void }) {
       <Row label={t("theme.font")}><input value={theme.font} onChange={(e) => setTheme({ font: e.target.value }, "font")} /></Row>
       <Row label={t("theme.radius")}>
         <NumberInput value={theme.radius} min={0} max={200} onChange={(n) => n !== null && setTheme({ radius: n }, "radius")} />
-        <span className="unit">px</span>
+        <span className="unit">{t("common.px")}</span>
       </Row>
     </Modal>
   );

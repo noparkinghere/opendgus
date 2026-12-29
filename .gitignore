@@ -1,7 +1,7 @@
 # Third-party DWIN tools/docs (~1 GB) - re-download via vendor/README.md; never redistributed
 vendor/*
 !vendor/README.md
-# Flash dumps of the user's own display
+# Local archives of previous releases, verification output and display backups
 backup/
 # Python / build outputs
 .venv/

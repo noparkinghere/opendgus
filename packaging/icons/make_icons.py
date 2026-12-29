@@ -34,7 +34,7 @@ def gradient(n: int) -> Image.Image:
     return g
 
 
-def render(size: int = SIZE, *, buds=False) -> Image.Image:
+def render(size: int = SIZE, *, device=False) -> Image.Image:
     n = size * SS
     margin = round(n * 0.06)
     box = (margin, margin, n - margin, n - margin)
@@ -54,7 +54,7 @@ def render(size: int = SIZE, *, buds=False) -> Image.Image:
     tile.putalpha(mask)
     out.alpha_composite(tile)
 
-    if buds:
+    if device:
         draw = ImageDraw.Draw(out)
         u = n // 32
         for i in (10, 14, 18, 22):
@@ -91,9 +91,9 @@ def render(size: int = SIZE, *, buds=False) -> Image.Image:
 
 
 def main() -> None:
-    chip = render(256, buds=True)
-    chip.save(HERE / "buds.png")
-    chip.save(HERE / "buds.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
+    chip = render(256, device=True)
+    chip.save(HERE / "device.png")
+    chip.save(HERE / "device.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
     img = render()
     img.save(HERE / "icon.png")
     img.resize((512, 512), Image.LANCZOS).save(HERE / "icon-512.png")

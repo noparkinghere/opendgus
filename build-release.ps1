@@ -8,11 +8,10 @@
   3. runs the tests (pytest, typecheck, vitest) unless -SkipTests
   4. builds the Python sidecar with PyInstaller and smoke-tests it
   5. builds the Electron installers with electron-builder
-  6. copies the files to release\v<version>\ with SHA256SUMS.txt and RELEASE_NOTES.md
+  6. stages Host, Device and packages in release\ with SHA256SUMS.txt and RELEASE_NOTES.md
   7. with -Publish: tags v<version>, pushes the tag and creates a DRAFT GitHub release with the files (gh CLI)
 
-  Pushing the tag also starts .github/workflows/release.yml, which adds the macOS and Linux builds to the
-  same release. Review the draft on GitHub, then press "Publish release".
+  Review the draft on GitHub before publishing.
 
 .EXAMPLE
   .\build-release.ps1                      # build the version in app/package.json
@@ -107,22 +106,28 @@ if ($Publish) {
 # ------------------------------------------------------------------ 3. dependencies and tests
 if ($CleanInstall -or -not (Test-Path (Join-Path $App "node_modules"))) {
   Step "Installing app dependencies"
-  Run "npm" @("ci") $App
+  Run "npm.cmd" @("ci") $App
 }
 
 if (-not $SkipTests) {
   Step "Python tests"
   Run $Python @("-m", "pytest", "-q") $Root
   Step "Typecheck + frontend tests"
-  Run "npm" @("run", "typecheck") $App
-  Run "npm" @("test") $App
+  Run "npm.cmd" @("run", "typecheck") $App
+  Run "npm.cmd" @("test") $App
 }
 
 # ------------------------------------------------------------------ 4. Python sidecar
 Step "Cleaning old build output"
 foreach ($d in @("packaging\dist", "packaging\build", "app\release")) {
   $p = Join-Path $Root $d
-  if (Test-Path $p) { Remove-Item $p -Recurse -Force }
+  if (Test-Path -LiteralPath $p) {
+    $item = Get-Item -LiteralPath $p
+    if ($item.FullName -ne $p -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+      Fail "unexpected build path $p"
+    }
+    Remove-Item -LiteralPath $p -Recurse -Force
+  }
 }
 
 Step "Building the Python sidecar (PyInstaller)"
@@ -154,25 +159,41 @@ try {
 # ------------------------------------------------------------------ 5. Electron installers
 Step "Building the installers (electron-builder)"
 $env:CSC_IDENTITY_AUTO_DISCOVERY = "false"   # unsigned
-Run "npm" @("run", "dist:app") $App
+Run "npm.cmd" @("run", "dist:app") $App
 
 # ------------------------------------------------------------------ 6. collect
 Step "Collecting files"
-$out = Join-Path $Root "release\$Tag"
-if (Test-Path $out) { Remove-Item $out -Recurse -Force }
-New-Item -ItemType Directory -Force $out | Out-Null
+$stage = Join-Path $Root "packaging\dist\release-stage"
+$out = Join-Path $stage "packages"
+New-Item -ItemType Directory -Path $out | Out-Null
 $appRelease = Join-Path $App "release"
-$files = Get-ChildItem $appRelease -File | Where-Object { $_.Extension -eq ".exe" -and $_.Name -notlike "*-Fast-Setup-*" }
-if (-not ($files | Where-Object { $_.Name -like "*Setup*.exe" })) { Fail "no installer found in app\release" }
-$files | Copy-Item -Destination $out
+$deviceDist = Join-Path $Root "packaging\dist"
+Copy-Item -LiteralPath "$appRelease\win-unpacked" -Destination "$stage\OpenDGUS_Host" -Recurse
+Copy-Item -LiteralPath "$deviceDist\OpenDGUS_Device" -Destination "$stage\OpenDGUS_Device" -Recurse
+Copy-Item -LiteralPath "$Root\docs\reference\quick-start.ru.md" -Destination $out
+foreach ($product in @("OpenDGUS_Host", "OpenDGUS_Device")) {
+  $exe = Get-Item -LiteralPath "$stage\$product\$product.exe"
+  # Electron appends a fourth Windows revision field. PyInstaller preserves semver.
+  if ($exe.VersionInfo.ProductVersion -notin @($Version, "$Version.0")) {
+    Fail "incorrect version for $product ($($exe.VersionInfo.ProductVersion))"
+  }
+}
+foreach ($file in @(
+  "$appRelease\OpenDGUS_Host-Setup-$Version-x64.exe",
+  "$appRelease\OpenDGUS_Host-$Version-portable-x64.exe",
+  "$deviceDist\device-packages\OpenDGUS_Device-$Version-x64.zip",
+  "$deviceDist\device-packages\OpenDGUS_Device-$Version-UART-C.zip"
+)) {
+  Copy-Item -LiteralPath $file -Destination $out
+}
 
-$fastSetup = Join-Path $appRelease "nsis-web\OpenDGUS-Fast-Setup-$Version-x64.exe"
+$fastSetup = Join-Path $appRelease "nsis-web\OpenDGUS_Host-Fast-Setup-$Version-x64.exe"
 $fastPayload = Join-Path $appRelease "nsis-web\opendgus-editor-$Version-x64.nsis.7z"
 if (-not (Test-Path -LiteralPath $fastSetup -PathType Leaf) -or -not (Test-Path -LiteralPath $fastPayload -PathType Leaf)) {
   Fail "fast installer or its application archive missing"
 }
 Compress-Archive -LiteralPath $fastSetup, $fastPayload `
-  -DestinationPath (Join-Path $out "OpenDGUS-Fast-Setup-$Version-x64.zip") -CompressionLevel NoCompression
+  -DestinationPath (Join-Path $out "OpenDGUS_Host-Fast-Setup-$Version-x64.zip") -CompressionLevel NoCompression
 
 $sums = Get-ChildItem $out -File | Where-Object { $_.Extension -in ".exe", ".zip" } | ForEach-Object {
   "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
@@ -190,21 +211,47 @@ $changes = if ($prev) { "### Changes since $prev" } else { "### Changes" }
 $lines = @(
   "## OpenDGUS $Version", "",
   "### Downloads",
-  "- **OpenDGUS-Fast-Setup-$Version-x64.zip**: quick-start offline installer. Extract both files into the same folder and open the setup exe.",
-  "- **OpenDGUS-Setup-$Version-x64.exe**: Windows installer",
-  "- **OpenDGUS-$Version-portable-x64.exe**: Windows portable, no install needed",
-  "- macOS (.dmg) and Linux (.AppImage) are added by the release workflow", "",
+  "- **OpenDGUS_Host-Fast-Setup-$Version-x64.zip**: quick-start offline installer. Extract both files into the same folder and open the setup exe.",
+  "- **OpenDGUS_Host-Setup-$Version-x64.exe**: Windows installer",
+  "- **OpenDGUS_Host-$Version-portable-x64.exe**: Windows portable, no install needed",
+  "- **OpenDGUS_Device-$Version-x64.zip**: standalone STM32 simulator and serial terminal",
+  "- **OpenDGUS_Device-$Version-UART-C.zip**: C99 UART example", "",
   "The builds are not code-signed: Windows SmartScreen may ask you to confirm (More info > Run anyway).", "",
   $changes)
 $lines += $log
 $lines += @("", "SHA-256 checksums are in SHA256SUMS.txt.")
 $notes = $lines -join "`n"
+$versionNotes = Join-Path $Root "docs\releases\$Version.md"
+if (!$NotesFile -and (Test-Path -LiteralPath $versionNotes -PathType Leaf)) {
+  $NotesFile = $versionNotes
+}
 if ($NotesFile) {
   if (-not (Test-Path $NotesFile)) { Fail "notes file $NotesFile not found" }
   $notes = [IO.File]::ReadAllText((Resolve-Path $NotesFile))
 }
 [IO.File]::WriteAllText((Join-Path $out "RELEASE_NOTES.md"), $notes, $Utf8)
 
+# Promote only a complete build. Keep prior releases outside the public directory.
+$release = Join-Path $Root "release"
+$backup = Join-Path $Root "backup\releases"
+$previous = $null
+if (Test-Path -LiteralPath $release) {
+  if ((Get-Item -LiteralPath $release).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    Fail "release must be a local directory"
+  }
+  New-Item -ItemType Directory -Force -Path $backup | Out-Null
+  $previous = Join-Path $backup (Get-Date -Format "yyyyMMdd-HHmmss-fff")
+  Move-Item -LiteralPath $release -Destination $previous
+}
+try {
+  Move-Item -LiteralPath $stage -Destination $release
+} catch {
+  if ($previous -and !(Test-Path -LiteralPath $release)) {
+    Move-Item -LiteralPath $previous -Destination $release
+  }
+  throw
+}
+$out = Join-Path $release "packages"
 Get-ChildItem $out | ForEach-Object { Write-Host ("  {0,-45} {1,8:N1} MB" -f $_.Name, ($_.Length / 1MB)) }
 
 # ------------------------------------------------------------------ 7. publish

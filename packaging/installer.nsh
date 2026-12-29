@@ -1,7 +1,7 @@
-!include "${PROJECT_DIR}\..\packaging\buds-option.nsh"
+!include "${PROJECT_DIR}\..\packaging\device-option.nsh"
 !macro customPageAfterChangeDir
-  Page custom BudsPage BudsLeave
+  Page custom DevicePage DeviceLeave
 !macroend
 !macro customInstall
-  !insertmacro installBuds
+  !insertmacro installDevice
 !macroend

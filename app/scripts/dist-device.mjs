@@ -8,5 +8,5 @@ if (process.platform === "win32") {
   const cwd = fileURLToPath(new URL("../../", import.meta.url));
   const venv = path.join(cwd, ".venv", "Scripts", "python.exe");
   const python = process.env.OPENDGUS_PYTHON || (existsSync(venv) ? venv : "python");
-  execFileSync(python, ["tools/build_buds.py"], { cwd, stdio: "inherit" });
+  execFileSync(python, ["tools/build_device.py"], { cwd, stdio: "inherit" });
 }

@@ -13,10 +13,11 @@ Fidelity levels (see Device.notes at run time for what a given page used):
   implemented from the docs   slider_display, icon_rotation, bit_icon, animation_icon, image_animation, progress_bar,
                               zone_brightness, icon_overlay, icon_page_trans, analog_clock, return_key, drag_adjust,
                               bit_button, rotate_adjust, swipe_adjust, swipe_page, data/text inputs (enter_value),
-                              popup_menu, rtc_input, sync_return, SP descriptions, system VPs 0x0014 / 0x0084 / 0x009C
+                              popup_menu, rtc_input, sync_return, text_display with matrix fonts, real-time curve,
+                              SP descriptions, system VPs 0x0014 / 0x0084 / 0x009C
   hardware-checked behaviour  auto-dim (CFG 0x05.2 / 0x0082 / 0x0080, 0x0031 level), 0x0016 touch status
   assumed                     the touch that wakes a dimmed panel is not passed to the controls
-  approximated                font-based controls (data_var, text_display, dgus2_text, rtc_text, hex_data,
+  approximated                other font-based controls (data_var, dgus2_text, rtc_text, hex_data,
                               scroll_text, data_window) use a TTF stand-in for the DWIN font libraries
   placeholder                 everything else is drawn as a dashed box with its name
 """
@@ -38,6 +39,7 @@ from ..formats import controls as C
 from ..formats import icl as ICL
 from ..formats import spec as S
 from ..formats import specs as _specs  # noqa: F401  (registers the control specs)
+from ..formats.fonts import TEXT_CODECS, ascii0_offset, glyph_bytes, glyph_index
 
 # ------------------------------------------------------------------ constants
 
@@ -49,6 +51,10 @@ SYS_CONFIG = 0x0080          # D3 = 5A apply, D0 = live copy of CFG 0x05 (bit .2
 SYS_LED_CFG = 0x0082         # on %, standby %, standby time (10 ms); a 1-byte write sets the brightness
 SYS_PIC_SET = 0x0084         # 5A01 + page id -> switch page; the device clears the 5A byte when done
 SYS_RTC_SET = 0x009C         # 5AA5 YY MM DD HH MM SS -> set the clock
+SYS_CURVE = 0x0300           # 8 pairs of write pointer and valid sample count
+SYS_CURVE_WRITE = 0x0310     # 5AA5, channel count in high byte, then channel/count + samples per block
+CURVE_DATA = 0x1000          # channel buffers occupy 0x1000-0x4FFF
+CURVE_SIZE = 0x0800
 INIT_OFFSET = 0x2000         # 22.bin byte offset of VP 0x1000 (byte offset = VP * 2)
 
 CYCLE_MS = 20                # assumed DGUS display refresh cycle (animation_icon frame_time unit)
@@ -59,14 +65,13 @@ TAP_MS = 60                  # how long tap() holds the finger down
 BIT_ANIM_MS = 100            # assumed frame time of bit_icon animations
 
 VAR_WORDS = {0: 1, 1: 2, 2: 1, 3: 1, 4: 4, 5: 1, 6: 2, 7: 2, 8: 4}
-ENCODINGS = {0: "latin-1", 1: "gb2312", 2: "gbk", 3: "big5", 4: "shift_jis", 5: "utf-16-be"}
 WEEKDAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
 
 # what each control kind approximates (added to Device.notes the first time the control is used)
 APPROX = {
     "data_var": "data_var: TTF stand-in for the font library (cell font_x wide, 2*font_x tall); right/centre "
                 "alignment uses a field as wide as the configured digits",
-    "text_display": "text_display: TTF stand-in, ASCII cell font_x x font_y, wide characters 2*font_x",
+    "text_display": "text_display: system-font fallback when the matrix font is unavailable",
     "dgus2_text": "dgus2_text: proportional TTF stand-in at font_height px, latin-1 text",
     "rtc_text": "rtc_text: TTF stand-in; Y = 2-digit year, W = 3-letter English weekday",
     "hex_data": "hex_data: TTF stand-in for the font library",
@@ -90,7 +95,7 @@ APPROX = {
     "var_input": "var_input/text_input: keyboards are not simulated; complete the input with enter_value()",
 }
 
-PLACEHOLDER = {"curve", "basic_graphics", "table", "zone_scroll", "video", "camera", "batch_icon",
+PLACEHOLDER = {"basic_graphics", "table", "zone_scroll", "video", "camera", "batch_icon",
                "roll_character", "gtf_text"}
 INVISIBLE = {"data_transmit"}
 
@@ -225,6 +230,8 @@ class Device:
 
     def load(self) -> None:
         self.libs: dict[int, IconLib] = {}
+        self.matrix_fonts: dict[int, bytes] = {}
+        self._glyphs: dict[tuple[int, int, int, int], Optional[Image.Image]] = {}
         self.touch: list[Ctl] = []
         self.show: dict[int, list[Ctl]] = {}
         self.init_image = b""
@@ -243,6 +250,10 @@ class Device:
                                  for pid, recs in C.parse_14(p.read_bytes()).items()}
                 elif ext == ".BIN" and n == 22:
                     self.init_image = p.read_bytes()
+                elif n is not None and n not in (12, 13, 14, 22) and ext in (".BIN", ".DZK", ".HZK"):
+                    data = p.read_bytes()
+                    if not data.startswith(b"DGUS_2"):
+                        self.matrix_fonts[n] = data
                 elif ext == ".CFG" and p.name.upper().startswith("T5L"):
                     self.cfg = p.read_bytes()
             except Exception as e:  # keep going, report
@@ -395,6 +406,9 @@ class Device:
         for i, w in enumerate(words):
             self._set(vp + i, int(w))
         end = vp + len(words)
+        if vp <= SYS_CURVE_WRITE < end and self.vp[SYS_CURVE_WRITE] == 0x5AA5:
+            self._write_curves(min(end, 0x0380))
+            self._set(SYS_CURVE_WRITE, 0)
         if vp <= SYS_PIC_SET < end and self.vp[SYS_PIC_SET] >> 8 == 0x5A:
             if self.vp[SYS_PIC_SET] & 0xFF == 0x01:
                 self.set_page(self.vp[SYS_PIC_SET + 1])
@@ -410,6 +424,34 @@ class Device:
             except ValueError as e:
                 self.note(f"RTC set ignored: {e}")
             self.vp[SYS_RTC_SET] = 0
+
+    def _write_curves(self, end: int) -> None:
+        pos = SYS_CURVE_WRITE + 1
+        if pos >= end:
+            return
+        blocks = self.vp[pos] >> 8
+        if not 1 <= blocks <= 8:
+            return
+        pos += 1
+        updates = []
+        for _ in range(blocks):
+            if pos >= end:
+                return
+            channel, count = divmod(self.vp[pos], 256)
+            pos += 1
+            if channel >= 8 or not 1 <= count <= 0x6E or pos + count > end:
+                return
+            updates.append((channel, self.vp[pos:pos + count]))
+            pos += count
+        for channel, values in updates:
+            pointer_vp = SYS_CURVE + channel * 2
+            offset = CURVE_DATA + channel * CURVE_SIZE
+            ptr = self.vp[pointer_vp] % CURVE_SIZE
+            for value in values:
+                self._set(offset + ptr, value)
+                ptr = (ptr + 1) % CURVE_SIZE
+            self._set(pointer_vp, ptr)
+            self._set(pointer_vp + 1, min(CURVE_SIZE, self.vp[pointer_vp + 1] + len(values)))
 
     # ---------------------------------------------------------------- backlight / auto-dim
 
@@ -910,7 +952,7 @@ class Device:
                     break
             return raw[:len(raw) // 2 * 2].decode("utf-16-be", "replace")
         raw = raw.split(b"\0")[0]
-        return raw.decode(ENCODINGS.get(enc, "latin-1"), "replace")
+        return raw.decode(TEXT_CODECS.get(enc, "latin-1"), "replace")
 
     def _placeholder(self, img, box, label: str) -> None:
         d = ImageDraw.Draw(img)
@@ -1220,43 +1262,127 @@ class Device:
         self._cells(img, x, v["y"], text + unit, cw, ch, rgb565(v["color"]))
 
     def _draw_text_display(self, img, v, c) -> None:
-        self._approx("text_display")
-        text = self._decode_text(self._text_bytes(v["vp"], v["text_len"]), v["encode_mode"])
+        mode = v["encode_mode"]
+        text = self._decode_text(self._text_bytes(v["vp"], v["text_len"]), mode)
+        if not text:
+            return
         cw, ch = max(1, v["font_x"]), max(1, v["font_y"])
         x1, y1, x2, y2 = v["x1"], v["y1"], v["x2"], v["y2"]
         if x2 <= x1:
             x1, x2 = v["x"], self.width
         if y2 <= y1:
             y1, y2 = v["y"], self.height
-        lines, cur, curw = [], "", 0
-        maxw = x2 - max(v["x"], x1)
-        for chr_ in text:
-            w = (2 * cw if ord(chr_) > 0x7F else cw) + v["hor_dis"]
-            if chr_ == "\n" or (curw + w > maxw and cur):
-                lines.append(cur)
-                cur, curw = "", 0
-                if chr_ == "\n":
-                    continue
-            cur += chr_
-            curw += w
-        lines.append(cur)
-        layer = Image.new("RGB", img.size)
-        mask = Image.new("L", img.size, 0)
-        y = v["y"]
-        col = rgb565(v["color"])
-        for i, line in enumerate(lines):
-            if y + ch > y2 + 1:
+        x2, y2 = min(x2, img.width), min(y2, img.height)
+        if x1 >= x2 or y1 >= y2:
+            return
+        gap = v["hor_dis"]
+        mixed_width = 1 <= mode <= 4
+        lines, cells, used = [], [], 0
+        first_x = max(x1, v["x"])
+        for char in text.replace("\r\n", "\n").replace("\r", "\n"):
+            if char == "\n":
+                lines.append((cells, used))
+                cells, used = [], 0
+                continue
+            try:
+                index, single = glyph_index(char, mode)
+            except (KeyError, UnicodeEncodeError):
+                index, single = -1, char.isascii()
+            half_width = mixed_width and single
+            width = max(1, cw // 2) if half_width else cw
+            slot = v["font0"] if half_width else v["font1"]
+            available = x2 - (first_x if not lines and not v["h_align"] else x1)
+            if cells and used + gap + width > available:
+                lines.append((cells, used))
+                cells, used = [], 0
+            used += (gap if cells else 0) + width
+            cells.append((char, index, slot, width))
+        lines.append((cells, used))
+        mask = Image.new("L", (x2 - x1, y2 - y1))
+        draw = ImageDraw.Draw(mask)
+        y = max(v["y"], y1)
+        if v["v_align"]:
+            height = len(lines) * ch + (len(lines) - 1) * v["ver_dis"]
+            y += max(0, (y2 - y - height) // 2)
+        for i, (line, width) in enumerate(lines):
+            if y + ch > y2:
                 break
-            lw = sum((2 * cw if ord(ch_) > 0x7F else cw) + v["hor_dis"] for ch_ in line)
-            x = v["x"] if i == 0 else x1
+            x = first_x if i == 0 else x1
             if v["h_align"] == 1:
-                x = x2 - lw
+                x = x2 - width
             elif v["h_align"] == 2:
-                x = x1 + (x2 - x1 - lw) // 2
-            self._cells(layer, x, y, line, cw, ch, (255, 255, 255), v["hor_dis"], 2 * cw)
+                x = x1 + (x2 - x1 - width) // 2
+            for char, index, slot, cell_w in line:
+                glyph = self._matrix_glyph(slot, index, cell_w, ch)
+                if glyph is not None:
+                    draw.bitmap((x - x1, y - y1), glyph, fill=255)
+                elif not char.isspace():
+                    self._approx("text_display")
+                    font = self.font(min(ch * 0.9, cell_w * 1.75))
+                    if not char.isascii() and mode != 0:
+                        from ..render.fonts import font_path
+                        for name in ("msyh", "pingfang", "notosanscjk", "simsun"):
+                            path = font_path(name)
+                            if "Inter" not in Path(path).name:
+                                key = (path, ch)
+                                if key not in self._fonts:
+                                    self._fonts[key] = ImageFont.truetype(path, max(4, int(ch * 0.9)))
+                                font = self._fonts[key]
+                                break
+                    draw.text((x - x1 + cell_w / 2, y - y1 + ch / 2), char, font=font, fill=255, anchor="mm")
+                x += cell_w + gap
             y += ch + v["ver_dis"]
-        mask = layer.convert("L").crop((x1, y1, x2 + 1, y2 + 1))
-        img.paste(Image.new("RGB", mask.size, col), (x1, y1), mask)
+        img.paste(rgb565(v["color"]), (x1, y1, x2, y2), mask)
+
+    def _matrix_glyph(self, slot: int, index: int, w: int, h: int) -> Optional[Image.Image]:
+        lib = self.matrix_fonts.get(slot)
+        if lib is None or index < 0:
+            return None
+        key = slot, index, w, h
+        if key not in self._glyphs:
+            base = 0
+            if slot == 0:
+                if not 4 <= w <= 64 or h != 2 * w or index >= 128:
+                    return None
+                base = ascii0_offset(w)
+            size = glyph_bytes(w, h)
+            start = base + index * size
+            self._glyphs[key] = Image.frombytes("1", (w, h), lib[start:start + size]) if start + size <= len(lib) else None
+        return self._glyphs[key]
+
+    def _draw_curve(self, img, v, c) -> None:
+        channel = v["channel"]
+        if channel >= 8:
+            return
+        pointer, count = self.read_vp(SYS_CURVE + channel * 2, 2)
+        if not count:
+            return
+        x1, y1, x2, y2 = v["x1"], v["y1"], min(v["x2"], img.width), min(v["y2"], img.height)
+        w, h = x2 - x1, y2 - y1
+        if w <= 0 or h <= 0:
+            return
+        spacing = max(1, v["dis_hor"])
+        newest_left = bool(v["move_dir"])
+        origin = 0 if newest_left else w - 1
+        step = spacing if newest_left else -spacing
+        center = v["y_central"] - y1
+        scale = v["mul_y"] / 256
+        color_table = v["color_from_vp"]
+        layer = img.crop((x1, y1, x2, y2))
+        draw = ImageDraw.Draw(layer)
+        previous = None
+        offset = CURVE_DATA + channel * CURVE_SIZE
+        for i in range(min(count, CURVE_SIZE, (w - 1) // spacing + 2)):
+            sample = self.vp[offset + (pointer - 1 - i) % CURVE_SIZE]
+            y_data = sample & 0x0FFF if color_table else sample
+            point = origin + i * step, round(center - (y_data - v["vd_central"]) * scale)
+            col = self.word(v["color"] + (sample >> 12)) if color_table else v["color"]
+            if previous is None or v["display_mode"]:
+                draw.point(point, fill=rgb565(col))
+            else:
+                draw.line((previous, point), fill=rgb565(col), width=v["pixel_scale"] + 1)
+            previous = point
+        img.paste(layer, (x1, y1))
 
     def _draw_qr_code(self, img, v, c) -> None:
         """Approximate the firmware's QR encoder from the current text VP."""

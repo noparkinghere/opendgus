@@ -1,5 +1,6 @@
 """Headless emulator (opendgus.emulator.Device) against projects compiled by opendgus.compiler."""
 import datetime as dt
+import struct
 
 import pytest
 from PIL import Image, ImageChops, ImageStat
@@ -8,6 +9,8 @@ from opendgus.compiler import compile_project
 from opendgus.emulator import Device
 from opendgus.emulator import engine as E
 from opendgus.emulator.dwinemu import main as emu_main
+from opendgus.emulator.uart import DisplayUART
+from opendgus.formats.fonts import glyph_index
 from opendgus.model import Control, Display, Page, Project, Variable
 from opendgus.templates import home_control
 
@@ -151,6 +154,71 @@ def test_snapshot_cli(home, tmp_path, capsys):
     emu_main([str(home[2]), "--snapshot", str(tmp_path / "page")])
     assert (tmp_path / "page0.png").exists() and (tmp_path / "page1.png").exists()
     assert Image.open(tmp_path / "page0.png").size == (1024, 600)
+
+
+def test_text_display_compiles_and_draws_mixed_width_matrix_fonts(tmp_path):
+    fonts = tmp_path / "assets" / "fonts"
+    fonts.mkdir(parents=True)
+    index, _ = glyph_index("温", 1)
+    ascii_glyphs = bytearray(16 * (ord("2") + 1))
+    ascii_glyphs[16 * ord("1")] = 0x80
+    ascii_glyphs[16 * ord("2")] = 0x80
+    cjk_glyphs = bytearray(32 * (index + 1))
+    cjk_glyphs[32 * index:32 * index + 2] = b"\x80\x01"
+    (fonts / "23_ascii.dzk").write_bytes(ascii_glyphs)
+    (fonts / "27_gb2312.dzk").write_bytes(cjk_glyphs)
+
+    p = Project(name="mixed text", display=Display.custom(480, 272),
+                variables=[Variable(name="label", type="text", length=7, init="温12温温")],
+                pages=[Page(id=0, controls=[Control(type="raw:text_display", var="label", x=10, y=20, w=32, h=16,
+                                                      props={"encode_mode": 1, "text_len": 4, "font0": 23,
+                                                             "font1": 27, "font_x": 16, "font_y": 16,
+                                                             "x1": 10, "y1": 20, "x2": 42, "y2": 36,
+                                                             "color": 0xF800})])])
+    r = compile_project(p, tmp_path)
+    assert r.ok, r.issues
+    offset = 2 * r.vps["label"]
+    assert (r.out_dir / "22.bin").read_bytes()[offset:offset + 7] == "温12温".encode("gb2312") + b"\0"
+    assert (r.out_dir / "23_ascii.bin").read_bytes() == ascii_glyphs
+    assert (r.out_dir / "27_gb2312.bin").read_bytes() == cjk_glyphs
+    dev = Device.from_folder(r.out_dir)
+    frame = dev.render()
+    assert [x for x in range(10, 42) if frame.getpixel((x, 20)) == (255, 0, 0)] == [10, 25, 26, 34]
+    assert not dev.notes
+
+
+def test_curve_renders_uart_samples_and_clears_one_channel(tmp_path):
+    p = Project(name="curves", display=Display.custom(480, 272), pages=[Page(id=0, controls=[
+        Control(type="raw:curve", x=10, y=20, w=40, h=40,
+                props={"x1": 10, "y1": 20, "x2": 50, "y2": 60, "y_central": 40, "vd_central": 1000, "mul_y": 0x0100,
+                       "dis_hor": 4, "channel": 0}),
+        Control(type="raw:curve", x=60, y=20, w=40, h=40,
+                props={"x1": 60, "y1": 20, "x2": 100, "y2": 60, "y_central": 40, "vd_central": 1000, "mul_y": 0x0100,
+                       "dis_hor": 4, "channel": 2, "move_dir": 1}),
+    ])])
+    r = compile_project(p, tmp_path)
+    assert r.ok, r.issues
+    dev = Device.from_folder(r.out_dir)
+    uart = DisplayUART(dev)
+
+    def write(address, *words):
+        body = struct.pack(f">BH{len(words)}H", 0x82, address, *words)
+        assert list(uart.feed(uart.frame(body))) == [(uart.frame(body), uart.frame(b"\x82OK"), True)]
+
+    idle = dev.render()
+    assert not dev.notes
+    write(0x0310, 0x5AA5, 0x0200, 0x0001, 1000, 0x0202, 1000)
+    assert dev.read_vp(0x0300, 6) == [0] * 6  # a truncated block cannot update another channel
+    write(0x0310, 0x5AA5, 0x0200, 0x0002, 1000, 1010, 0x0202, 1000, 1010)
+    assert dev.read_vp(0x0300, 6) == [2, 2, 0, 0, 2, 2]
+    frame = dev.render()
+    for point in ((49, 30), (45, 40), (60, 30), (64, 40)):
+        assert frame.getpixel(point) == (255, 0, 0)
+    write(0x0301, 0)
+    assert diff(dev.render(), idle, (10, 20, 50, 60)) == 0
+    assert dev.render().getpixel((60, 30)) == (255, 0, 0)
+    write(0x0301, 2)
+    assert diff(dev.render(), frame) == 0
 
 
 # ------------------------------------------------------------------ small project with more controls

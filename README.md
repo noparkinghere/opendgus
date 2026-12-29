@@ -17,9 +17,27 @@
 [Your microcontroller](#talking-to-your-microcontroller) ·
 [Build from source](#build-from-source)
 
+[Русский · Установка и первый запуск](docs/reference/quick-start.ru.md)
+
 <img src="docs/images/editor.png" alt="The OpenDGUS editor" width="100%">
 
 </div>
+
+## Windows 快速入口
+
+| 程序 | 从本地发布目录启动 | 主要功能 |
+| --- | --- | --- |
+| OpenDGUS_Host | `release\OpenDGUS_Host\OpenDGUS_Host.exe` | 设计、编译和仿真 DGUS 屏幕，下载到设备 |
+| OpenDGUS_Device | `release\OpenDGUS_Device\OpenDGUS_Device.exe` | STM32 下位机仿真、串口调试、导出 C 代码 |
+
+需要安装时，运行 `release\packages\OpenDGUS_Host-Setup-<版本>-x64.exe`，保留默认勾选的 Device 组件。
+在 Host 中打开工程，选择「运行 → 仿真设备 → OpenDGUS_Device · STM32」即可联动。两个程序的语言菜单均可选择 **Русский**。
+
+Host 的界面和桌面入口在 `app/`，后端和共享库在 `src/opendgus/`。独立的 Device 源码在 `src/opendgus_device/`，
+其中 `c/` 是可导出的串口代码。两个程序共用 `app/src/locales/` 中的翻译。参见[串口仿真说明](docs/reference/stm32.md)和[俄语快速入门](docs/reference/quick-start.ru.md)。
+
+从仓库根目录执行 `.\build-release.ps1` 生成当前版本。构建过程中使用 `app/release/` 和 `packaging/dist/` 暂存文件，
+校验通过后将上一版移至 `backup/releases/`，再更新根目录的 `release/`。请将自己的工程保存在发布目录之外。
 
 DWIN's T5L displays are cheap, bright and capable, but the official DGUS tool is Windows-only, closed, and hard to
 learn. Many of these displays end up in a drawer. **OpenDGUS replaces the whole workflow**: design the screens
@@ -39,7 +57,7 @@ visually (or ask an AI to), try them in an emulator, and flash them to the displ
 | 📥 **Legacy project import** | Bring in page backgrounds and compatible compiled controls from a DGUS V7.651 project, with an import report for items that need review. |
 | 🌙 **Auto-dim & screensaver** | Dim to 10 % after a minute without a touch, and show a picture or animated GIF when idle. Ideal for wall-mounted home panels. |
 | 🧰 **All 47 DGUS II controls** | For experts: every native control, byte-checked against the DGUS editor's own code. |
-| 🌍 **English + Romanian** | Fully translated UI. |
+| 🌍 **Interface languages** | English, Romanian, Russian (Русский) and Simplified Chinese. |
 
 ## Templates
 
@@ -79,18 +97,18 @@ of frames the display would send on its UART.
 In **Run → Simulation device**, choose touch only, the STM32 simulator, or an external MCU.
 The STM32 option launches a separate program and pairs it with the simulated display over a
 temporary virtual UART. Close the controller to return to touch only. You can also launch
-`OpenDGUS_Buds.exe` independently and select a serial port to operate a physical DGUS display.
-Windows setup offers an optional **OpenDGUS_Buds** component with its own Start menu entry.
-Buds includes an independent language selector and a raw HEX/text serial terminal.
-You can also download **OpenDGUS** and **OpenDGUS_Buds** separately from the [releases](https://github.com/noparkinghere/opendgus/releases).
-Extract them as sibling folders, or use **Locate Buds** in Run. Buds exports a portable C99 UART
+`OpenDGUS_Device.exe` independently and select a serial port to operate a physical DGUS display.
+Windows setup offers an optional **OpenDGUS_Device** component with its own Start menu entry.
+Device includes an independent language selector and a raw HEX/text serial terminal.
+The Windows build also provides separate **OpenDGUS_Host** and **OpenDGUS_Device** packages.
+Extract them as sibling folders, or use **Locate Device** in Run. Device exports a portable C99 UART
 library with your selected VP, baud rate, CRC setting and an optional STM32 HAL adapter.
 See the [serial simulator guide](docs/reference/stm32.md) for manual pairing, examples and limits.
 
 ## Getting started
 
-1. **[Download](https://github.com/edward1987/opendgus/releases/latest)** the installer for your OS
-   (Windows: `OpenDGUS-Setup-x.y.z-x64.exe`, or the portable `.exe` that needs no install).
+1. On Windows, open `OpenDGUS_Host-Setup-x.y.z-x64.exe` from `release/packages/` or launch the portable version.
+   See [Build from source](#build-from-source) for local builds.
 2. Create a project: pick your display model (or type its part number) and a template.
 3. Edit it, or open the **AI** tab and describe what you want.
 4. Press **Run** to try it in the emulator.
@@ -163,10 +181,20 @@ cd app && npm install && npm run dev                  # the desktop editor (it s
 
 Tests: `pytest` and `cd app && npm test`. CI runs both on Windows, macOS and Linux.
 
-**Release build (Windows):** `.\build-release.ps1 -Version 1.2.3` runs the tests, builds the Python sidecar and the
-installers, and writes them with checksums and release notes to `release\v1.2.3\`. Add `-Publish` to tag the
-version and create the GitHub release. Pushing the tag also starts the release workflow, which adds the macOS and
-Linux builds.
+**Release build (Windows)**
+
+Run `.\build-release.ps1 -Version 1.2.3` from the repository root. The script tests both programs,
+checks the bundled backend version and prepares the following local layout.
+
+| Location | Purpose |
+| --- | --- |
+| `release/OpenDGUS_Host/OpenDGUS_Host.exe` | Screen editor, compiler and display emulator |
+| `release/OpenDGUS_Device/OpenDGUS_Device.exe` | STM32 simulator and serial terminal |
+| `release/packages/` | Versioned installers, portable builds, UART example, SHA-256 checksums and release notes |
+| `backup/releases/<timestamp>/` | Previous local release, archived after the next successful build |
+
+Keep both application folders together for automatic pairing. Keep test projects, logs and screenshots outside
+`release/`. Only files from `release/packages/` are used by `-Publish` to create a draft GitHub release.
 
 The Windows `Fast-Setup` ZIP contains a small installer and its offline application archive.
 Extract both files into the same folder, then open the setup executable. Setup checks the archive when you start the installation.
@@ -174,7 +202,8 @@ Extract both files into the same folder, then open the setup executable. Setup c
 ```
 src/opendgus/   formats (all 47 controls, ICL, fonts, CFG) · model · compiler · widgets · render · emulator
                 device (UART) · tools (shared by MCP, AI and editor) · ai · mcp_server · server · templates
-app/            Electron + React editor
+src/opendgus_device/  standalone controller, serial terminal and C export
+app/            OpenDGUS_Host Electron + React editor
 tests/          pytest (byte-exact vectors from DGUS's own C# code in tests/vectors)
 tools/          csharp_harness (regenerates vectors from a local decompile), fetch_assets, gen_docs
 packaging/      PyInstaller spec for the backend sidecar, app icons

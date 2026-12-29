@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -23,6 +24,7 @@ from .formats import icl as ICL
 from .formats import spec as S
 from .formats import specs as _specs  # noqa: F401  (registers specs)
 from .formats.cfg import CfgOptions, build_cfg
+from .formats.fonts import TEXT_CODECS
 from .model import Control, Page, Project, Text, Variable
 from .profiles import JPEG_LIMIT
 from .render.fonts import load_font
@@ -186,19 +188,39 @@ def _raw_record(ctx: Context, c: Control) -> Record:
     return Record(key, vals)
 
 
-def _init_bin(project: Project, vps: dict[str, int]) -> bytes:
+def _init_bin(project: Project, vps: dict[str, int], text_modes: dict[int, int]) -> bytes:
     """22.bin: byte image of variable memory (offset = VP*2), loaded at power-on when CFG 0x05.5 is set."""
     data = bytearray(0x20000)
     for v in project.variables:
         a = vps[v.name] * 2
         if v.type == "text":
-            raw = str(v.init).encode("latin-1", "replace")[:v.length]
+            codec = TEXT_CODECS[text_modes.get(vps[v.name], 0)]
+            text = str(v.init)
+            raw = text.encode(codec, "replace")[:v.length]
+            # The VP capacity is measured in bytes. Drop a truncated multibyte character.
+            if codec != "latin-1":
+                raw = raw.decode(codec, "ignore").encode(codec)
             data[a:a + len(raw)] = raw
         elif v.type in ("int32", "uint32"):
             data[a:a + 4] = (int(v.init) & 0xFFFFFFFF).to_bytes(4, "big")
         else:
             data[a:a + 2] = (int(v.init) & 0xFFFF).to_bytes(2, "big")
     return bytes(data)
+
+
+def _external_libraries(folder: Path, display_records: list[Record]) -> dict[str, tuple[int, bytes]]:
+    libraries = {}
+    icon_slots = {value for record in display_records for key, value in record.values.items()
+                  if key.endswith("icon_lib") and value != ICON_LIB_PLACEHOLDER}
+    for path in sorted((folder / "assets" / "fonts").glob("*")):
+        match = re.fullmatch(r"(\d+)[^/]*\.(?:dzk|hzk|bin)", path.name, re.IGNORECASE)
+        if match and path.is_file():
+            libraries[path.with_suffix(".bin").name] = (int(match[1]), path.read_bytes())
+    for path in sorted((folder / "DWIN_SET").glob("*")):
+        match = re.fullmatch(r"(\d+)[^/]*\.icl", path.name, re.IGNORECASE)
+        if match and path.is_file() and int(match[1]) in icon_slots:
+            libraries[path.name] = (int(match[1]), path.read_bytes())
+    return libraries
 
 
 def _alloc_slots(sizes: list[tuple[str, int]], first: int, total_slots: int, taken: set[int]) -> dict[str, int]:
@@ -423,6 +445,14 @@ def compile_project(project: Project, folder: Optional[Path] = None, out_dir: Op
         res.issues.append(Issue("error", "flash", f"page images ({len(pages_icl)} bytes) do not fit at slot {bg}"))
         return res
     taken.update(range(bg, bg + n_bg))
+    display_records = [record for page_records in show.values() for record in page_records]
+    external = _external_libraries(folder, display_records) if folder else {}
+    for name, (start, data) in external.items():
+        run = range(start, start + math.ceil(len(data) / SLOT))
+        if not run or run.stop > total or any(slot in taken for slot in run):
+            res.issues.append(Issue("error", "flash", f"{name} does not fit at slot {start}"))
+            return res
+        taken.update(run)
     try:
         slots = _alloc_slots([("icons", len(icons_icl))] if icons_icl else [], bg + n_bg, total, taken)
     except BuildError as e:
@@ -443,8 +473,15 @@ def compile_project(project: Project, folder: Optional[Path] = None, out_dir: Op
         res.issues.append(Issue("error", "flash", "13.bin or 14.bin is larger than 256 KB"))
         return res
 
+    text_modes = {}
+    for record in display_records:
+        if record.spec == "text_display":
+            vp, mode = record.values.get("vp", 0x5000), record.values.get("encode_mode", 0)
+            if vp in text_modes and text_modes[vp] != mode:
+                res.issues.append(Issue("warning", "text encoding", f"VP 0x{vp:04X} uses multiple encodings"))
+            text_modes.setdefault(vp, mode)
     files = {
-        "13.bin": (13, b13), "14.bin": (14, b14), "22.bin": (22, _init_bin(project, res.vps)),
+        "13.bin": (13, b13), "14.bin": (14, b14), "22.bin": (22, _init_bin(project, res.vps, text_modes)),
         f"{bg}_pages.icl": (bg, pages_icl),
         "T5LCFG.CFG": (None, build_cfg(CfgOptions(
             rotation=d.rotation, uart_crc=d.uart_crc, load_22=True, touch_auto_upload=d.touch_auto_upload,
@@ -454,6 +491,7 @@ def compile_project(project: Project, folder: Optional[Path] = None, out_dir: Op
     }
     if icons_icl:
         files[f"{icon_slot}_icons.icl"] = (icon_slot, icons_icl)
+    files.update(external)
     for name, (slot, data) in files.items():
         res.files[name] = {"slot": slot, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 

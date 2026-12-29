@@ -2,10 +2,10 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 const api = {
-  chooseBuds: (title: string) => ipcRenderer.invoke("buds:choose", title),
+  chooseDevice: (title: string) => ipcRenderer.invoke("device:choose", title),
   getConfig: () => ipcRenderer.invoke("config:get"),
   openFolder: (opts?: { title?: string; create?: boolean }) => ipcRenderer.invoke("dialog:openFolder", opts),
-  openImage: (title?: string) => ipcRenderer.invoke("dialog:openImage", title),
+  openImage: (title?: string, filterName?: string) => ipcRenderer.invoke("dialog:openImage", title, filterName),
   importAsset: (folder: string, file: string) => ipcRenderer.invoke("assets:import", folder, file),
   recentList: () => ipcRenderer.invoke("recent:list"),
   recentAdd: (folder: string, name: string) => ipcRenderer.invoke("recent:add", folder, name),

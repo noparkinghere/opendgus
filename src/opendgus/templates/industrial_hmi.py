@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from ..model import Control, Icon, Line, Project, Rect, Theme
 from ..render.fonts import load_font
-from ._kit import Frame, button, card, grid, header, label, new_project, number, page, split, var
+from ._kit import Frame, button, card, fit_h, grid, header, label, new_project, num_w, number, page, split, var
 
 TITLE = "Industrial HMI"
 DESCRIPTION = ("Machine operator panel: running/stopped/fault status, start/stop/reset, line-speed slider, production "
@@ -23,22 +23,6 @@ ALARMS = [("al_temp", "temperature", "Over temperature", "Barrel above 190 °C")
           ("al_guard", "door", "Guard door open", "Safety interlock tripped"),
           ("al_motor", "engine", "Motor overload", "Drive current above limit"),
           ("al_estop", "hand-stop", "Emergency stop", "E-stop button pressed")]
-
-
-def num_w(h, digits, dec=0, unit="", weight="regular", us=None) -> int:
-    """Width a number widget needs at digit height h (mirrors the compiler check)."""
-    f = load_font(None, max(6, round(h * 1.12)), weight)
-    dw = int(max(f.getlength(c) for c in "0123456789")) + max(2, h // 30)
-    w = digits * dw + (int(f.getlength(".")) + max(4, h // 12) + dw * dec if dec else 0)
-    if unit:
-        w += int(load_font(None, us or max(10, h * 2 // 5), "regular").getlength(unit)) + 6
-    return w + 2
-
-
-def fit_h(w, h, *a, **k) -> int:
-    while h > 8 and num_w(h, *a, **k) > w:
-        h -= 1
-    return h
 
 
 def fit_text(text, w, size, weight="regular") -> int:
@@ -149,7 +133,9 @@ def build(width: int = 1024, height: int = 600) -> Project:
         els.append(Icon(name=ic, x=x + pad, y=y + S(16), w=S(26), h=S(26), color=col))
         els.append(label(x + pad + S(34), y + S(14), w - 2 * pad - S(34), S(30), name, ts, "muted", "semibold",
                          valign="middle"))
-        gs = min(w - 2 * S(12), h - S(60) - S(40))
+        # Each gauge needs one JPEG per value. Leave room for the page library
+        # alongside all four sets of frames on a 16 MB display at 1920x1080.
+        gs = min(w - 2 * S(12), h - S(60) - S(40), 320)
         gx, gy = x + (w - gs) // 2, y + S(56) + (h - S(56) - S(36) - gs) // 2
         ctrls.append(Control(type="progress", var=v, x=gx, y=gy, w=gs, h=gs,
                              props={"style": "arc", "min": lo, "max": hi, "color": col,

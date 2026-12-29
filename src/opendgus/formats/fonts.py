@@ -10,6 +10,7 @@ from typing import Dict, Iterable, List, Tuple
 # 1 = ink. Library is a flat array indexed by encoding-specific glyph index (DrawRectangle.cs:416-516).
 # ---------------------------------------------------------------------------
 ENC_8BIT, ENC_GB2312, ENC_GBK, ENC_BIG5, ENC_SJIS, ENC_UNICODE = range(6)
+TEXT_CODECS = dict(enumerate(("latin-1", "gb2312", "gbk", "big5", "shift_jis", "utf-16-be")))
 
 
 def glyph_bytes(w: int, h: int) -> int:
@@ -22,8 +23,7 @@ def glyph_index(ch: str, enc: int) -> Tuple[int, bool]:
         return ord(ch), False
     if enc == ENC_8BIT:
         return ch.encode('latin-1')[0], True
-    codec = {ENC_GB2312: 'gb2312', ENC_GBK: 'gbk', ENC_BIG5: 'big5', ENC_SJIS: 'shift_jis'}[enc]
-    b = ch.encode(codec)
+    b = ch.encode(TEXT_CODECS[enc])
     if len(b) == 1:
         return b[0], True
     hi, lo = b[0], b[1]

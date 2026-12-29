@@ -1,4 +1,4 @@
-/* OpenDGUS_Buds · portable DGUS II UART transport, C99. */
+/* OpenDGUS_Device · portable DGUS II UART transport, C99. */
 #ifndef OPENDGUS_UART_H
 #define OPENDGUS_UART_H
 #include <stdint.h>

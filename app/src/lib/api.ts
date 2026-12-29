@@ -4,7 +4,7 @@ import type { McpAppStatus, McpCommand } from "./mcpConfig";
 import type { Catalog, Project } from "./types";
 
 export interface Bridge {
-  chooseBuds?(title: string): Promise<string | null>;
+  chooseDevice?(title: string): Promise<string | null>;
   getConfig(): Promise<{
     port: number | null;
     token: string | null;
@@ -22,7 +22,7 @@ export interface Bridge {
     mcp?: McpCommand | null;
   }>;
   openFolder(opts?: { title?: string; create?: boolean }): Promise<string | null>;
-  openImage(title?: string): Promise<string | null>;
+  openImage(title?: string, filterName?: string): Promise<string | null>;
   importAsset(folder: string, file: string): Promise<string>;
   recentList(): Promise<{ folder: string; name: string; opened: string }[]>;
   recentAdd(folder: string, name: string): Promise<void>;
@@ -187,8 +187,8 @@ export class Api {
   }
 
   /** URL of a template thumbnail rendered at the given display size. */
-  templateUrl(id: string, width: number, height: number, scale: number, page = 0) {
-    const q = new URLSearchParams({ width: String(width), height: String(height), page: String(page), scale: scale.toFixed(3), token: this.token });
+  templateUrl(id: string, width: number, height: number, scale: number, page = 0, language = "en") {
+    const q = new URLSearchParams({ language, width: String(width), height: String(height), page: String(page), scale: scale.toFixed(3), token: this.token });
     return `${this.base}/api/template/${encodeURIComponent(id)}.png?${q}`;
   }
 

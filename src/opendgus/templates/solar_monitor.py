@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from ..model import Control, Ellipse, Icon, Project, Theme
 from ..render.fonts import load_font
-from ._kit import Frame, card, grid, header, label, new_project, number, page, split, var
+from ._kit import Frame, card, fit_h, grid, header, label, new_project, num_w, number, page, split, var
 
 TITLE = "Solar monitor"
 DESCRIPTION = ("Solar + battery system monitor: live power flow between PV, battery, house and grid, battery ring "
@@ -14,22 +14,6 @@ THEME = Theme(name="Sunlit", colors={
     "primary_dark": "#CA8A04", "accent": "#38BDF8", "text": "#F8FAFC", "muted": "#94A0B4",
     "success": "#4ADE80", "warning": "#FB923C", "danger": "#F87171", "on_primary": "#1C1503",
     "house": "#C084FC"})
-
-
-def num_w(h, digits, dec=0, unit="", weight="regular", us=None) -> int:
-    """Width a number widget needs at digit height h (mirrors the compiler check)."""
-    f = load_font(None, max(6, round(h * 1.12)), weight)
-    dw = int(max(f.getlength(c) for c in "0123456789")) + max(2, h // 30)
-    w = digits * dw + (int(f.getlength(".")) + max(4, h // 12) + dw * dec if dec else 0)
-    if unit:
-        w += int(load_font(None, us or max(10, h * 2 // 5), "regular").getlength(unit)) + 6
-    return w + 2
-
-
-def fit_h(w, h, *a, **k) -> int:
-    while h > 8 and num_w(h, *a, **k) > w:
-        h -= 1
-    return h
 
 
 def fit_text(text, w, size, weight="regular") -> int:

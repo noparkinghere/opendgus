@@ -38,6 +38,8 @@ const cli = parseCli(process.argv.slice(1));
 const backend = new Backend();
 // keep automated runs away from the user's real profile (recent projects, language)
 if (cli.smokeOut) app.setPath("userData", path.join(app.getPath("temp"), "opendgus-smoke-profile"));
+// Keep projects, encrypted settings and Chromium storage in the existing profile.
+else app.setPath("userData", path.join(app.getPath("appData"), "OpenDGUS"));
 let backendInfo: BackendInfo | null = null;
 let backendError: string | null = null;
 let mcp: McpCommand | null = null;
@@ -78,10 +80,10 @@ function writeRecent(list: Recent[]) {
 // safeStorage and stored as base64 in secrets.json; they are never written in clear text and never logged. When
 // the OS offers no encryption, secrets are kept in memory for this run only.
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
-// Keep portable overrides separate so installing Buds does not silently launch an older external copy.
-const budsFile = () => {
-  const bundled = path.join(path.dirname(process.execPath), "OpenDGUS_Buds", "OpenDGUS_Buds.exe");
-  return path.join(app.getPath("userData"), fs.existsSync(bundled) ? "buds-bundled-override.txt" : "buds-path.txt");
+// Keep portable overrides separate so installing Device does not silently launch an older external copy.
+const deviceFile = () => {
+  const bundled = path.join(path.dirname(process.execPath), "OpenDGUS_Device", "OpenDGUS_Device.exe");
+  return path.join(app.getPath("userData"), fs.existsSync(bundled) ? "device-bundled-override.txt" : "device-path.txt");
 };
 const secretsFile = () => path.join(app.getPath("userData"), "secrets.json");
 const KEY_RE = /^[A-Za-z0-9._-]{1,64}$/;
@@ -149,7 +151,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 600,
     backgroundColor: "#0b0f17",
-    title: "OpenDGUS",
+    title: "OpenDGUS_Host",
     show: false,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -213,9 +215,9 @@ async function smokeCapture(reason: string) {
 // ------------------------------------------------------------------ IPC
 
 function registerIpc(backendReady: Promise<void>) {
-  ipcMain.handle("buds:choose", async (event, title: string) => {
+  ipcMain.handle("device:choose", async (event, title: string) => {
     if (!win || event.sender !== win.webContents) return null;
-    const name = process.platform === "win32" ? "OpenDGUS_Buds.exe" : "OpenDGUS_Buds";
+    const name = process.platform === "win32" ? "OpenDGUS_Device.exe" : "OpenDGUS_Device";
     const result = await dialog.showOpenDialog(win, {
       title, properties: ["openFile"], defaultPath: name,
       filters: process.platform === "win32" ? [{ name, extensions: ["exe"] }] : [],
@@ -223,7 +225,7 @@ function registerIpc(backendReady: Promise<void>) {
     if (result.canceled) return null;
     const file = result.filePaths[0];
     if (path.basename(file) !== name || !fs.statSync(file).isFile()) throw new Error(name);
-    fs.writeFileSync(budsFile(), file, "utf8");
+    fs.writeFileSync(deviceFile(), file, "utf8");
     return file;
   });
   ipcMain.handle("config:get", async () => {
@@ -250,11 +252,11 @@ function registerIpc(backendReady: Promise<void>) {
     const r = await dialog.showOpenDialog(win!, { title: opts.title, properties: props });
     return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
   });
-  ipcMain.handle("dialog:openImage", async (_e, title?: string) => {
+  ipcMain.handle("dialog:openImage", async (_e, title?: string, filterName = "Images") => {
     const r = await dialog.showOpenDialog(win!, {
       title,
       properties: ["openFile"],
-      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "bmp", "gif", "webp"] }],
+      filters: [{ name: filterName, extensions: ["png", "jpg", "jpeg", "bmp", "gif", "webp"] }],
     });
     return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
   });
@@ -262,7 +264,7 @@ function registerIpc(backendReady: Promise<void>) {
     const dir = path.join(folder, "assets");
     fs.mkdirSync(dir, { recursive: true });
     const ext = path.extname(file);
-    const base = path.basename(file, ext).replace(/[^A-Za-z0-9_-]+/g, "_") || "image";
+    const base = path.basename(file, ext).replace(/[^\p{L}\p{M}\p{N}_-]+/gu, "_") || "image";
     let name = base + ext.toLowerCase();
     for (let n = 2; fs.existsSync(path.join(dir, name)); n++) name = `${base}_${n}${ext.toLowerCase()}`;
     fs.copyFileSync(file, path.join(dir, name));
@@ -351,7 +353,7 @@ if (!cli.smokeOut && !app.requestSingleInstanceLock()) {
     try {
       const spec = serverLaunch(root, sidecar, cli.project);
       spec.env.OPENDGUS_APP_DIR = process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(process.execPath);
-      spec.env.OPENDGUS_BUDS_CONFIG = budsFile();
+      spec.env.OPENDGUS_DEVICE_CONFIG = deviceFile();
       backendInfo = await backend.start(spec);
       exposeBackendHeaders(backendInfo);
     } catch (e) {

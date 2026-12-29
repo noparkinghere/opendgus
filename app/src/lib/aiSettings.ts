@@ -46,9 +46,9 @@ export function normalizeModelLists(raw: unknown): ModelLists {
 }
 
 /** "$3 / $15" per million tokens (input / output), "free", or "" when unknown. */
-export function formatPrice(m: ModelInfo): string {
+export function formatPrice(m: ModelInfo, freeLabel = "free"): string {
   if (m.input == null && m.output == null) return "";
-  if (!m.input && !m.output) return "free";
+  if (!m.input && !m.output) return freeLabel;
   const f = (x: number | null | undefined) => (x == null ? "?" : `$${x < 1 ? +x.toFixed(3) : +x.toFixed(2)}`);
   return `${f(m.input)} / ${f(m.output)}`;
 }

@@ -1,4 +1,4 @@
-/* OpenDGUS_Buds · no heap, OS, board initialization or application logic. */
+/* OpenDGUS_Device · no heap, OS, board initialization or application logic. */
 #include "dgus.h"
 
 static uint16_t crc16(const uint8_t *p, uint16_t size)

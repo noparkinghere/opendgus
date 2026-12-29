@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { diagnostic } from "../lib/diagnostics";
 import { Api, bridge } from "../lib/api";
 import { Board, hexVp, parseVp, parseWord, Session, signedValue } from "../lib/stm32";
 import { Icon } from "./Icons";
@@ -18,7 +19,7 @@ type Event = (Session & { type: "ready" }) | Traffic | { type: "error"; message:
 type Line = { id: number; time: string; dir: string; raw: string };
 
 export default function Stm32() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [mode, setMode] = useState<Mode>("virtual");
   const [ports, setPorts] = useState<Port[]>([]);
   const [screen, setScreen] = useState("");
@@ -81,12 +82,12 @@ export default function Stm32() {
         setErrors(0);
         setConnecting(false);
       } else if (msg.type === "error") {
-        setError(msg.message);
+        setError(diagnostic(t, msg.message));
       } else {
         if (msg.dirty) channel.current?.postMessage("refresh");
         setBoard(msg.board);
         setErrors(msg.errors);
-        const time = new Date().toLocaleTimeString();
+        const time = new Date().toLocaleTimeString(i18n.language);
         const batch = msg.frames.map(([dir, raw]) => ({ id: ++seq.current, time, dir, raw }));
         if (batch.length) setLines(prev => [...batch.reverse(), ...prev].slice(0, 300));
       }
@@ -108,7 +109,7 @@ export default function Stm32() {
   useEffect(() => {
     let active = true;
     window.addEventListener("pagehide", closeSocket);
-    document.title = t("stm32.title") + " · OpenDGUS";
+    document.title = t("stm32.title") + " · OpenDGUS_Host";
     void bridge.getConfig().then(config => {
       if (!active) return;
       if (!config.port || !config.token) throw new Error(config.backendError ?? t("stm32.lost"));
@@ -183,7 +184,7 @@ export default function Stm32() {
         <div className="row gap"><strong>{mode === "external" ? t("stm32.external") : "STM32F103C8"}</strong>
           <span className="spacer" /><code>{mode === "external" ? screen : "Cortex-M3"}</code></div>
         <div className="stm-bus mono">{mode === "external" ? screen : "USART1"} ⇄ DGUS UART2</div>
-        <div className="mono">{session ? `${session.baud} · 8N1 · CRC16 ${session.crc ? "ON" : "OFF"}` : "—"}</div>
+        <div className="mono">{session ? `${session.baud} · 8N1 · CRC16 ${t(session.crc ? "stm32.crcOn" : "stm32.crcOff")}` : "—"}</div>
         {mode !== "external" && <>
           <div className="row gap"><span className={board?.led ? "stm-led lit" : "stm-led"} />PC13
             <span className="spacer" /><code>ACK {board?.ack ?? 0} · RX {board?.received ?? 0}</code>
@@ -212,7 +213,7 @@ export default function Stm32() {
               if (v) setCount(v.type.endsWith("32") ? 2 : 1);
             }} /></label>
             <label>{t("stm32.width")}<select value={count} disabled={!!variable} onChange={e => setCount(Number(e.target.value))}>
-              <option value={1}>16 bit</option><option value={2}>32 bit</option>
+              <option value={1}>{t("stm32.bits16")}</option><option value={2}>{t("stm32.bits32")}</option>
             </select></label>
             <label>{t("stm32.value")}<input className={word === null ? "invalid" : ""} value={value}
               onChange={e => setValue(e.target.value)} /></label>

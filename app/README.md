@@ -1,7 +1,7 @@
-# OpenDGUS editor (desktop app)
+# OpenDGUS_Host editor (desktop app)
 
 The desktop designer for DWIN T5L (DGUS II) displays: Electron + Vite + React + TypeScript, with react-konva for the
-canvas, zustand for state and i18next for English, Romanian and Simplified Chinese.
+canvas, zustand for state and i18next for English, Romanian, Russian and Simplified Chinese.
 
 Use **Open project folder** next to **Run** or **Back to editing** to open the current project's directory in
 the system file manager. Hover over the folder button to see the full path. On narrow windows only the icon is shown.
@@ -39,18 +39,18 @@ npm run dist                     # sidecar + renderer + electron-builder for thi
 * `packaging/opendgus-backend.spec` builds one folder with three console programs sharing one `_internal/` bundle:
   `opendgus-server` (editor backend), `opendgus-mcp` (MCP server for external AI apps) and `opendgus-load` (flasher).
   electron-builder copies it to `resources/backend`.
-* OpenDGUS_Buds is released independently. From the repository root run
-  `python tools/build_buds.py` with Tk, pyserial and PyInstaller. The version comes from
-  `pyproject.toml`. From an editable checkout, run `python -m opendgus_buds`.
-  Windows setup offers Buds as an optional component. It gets a Start menu shortcut and can
-  also be launched from Run. Standalone packages can be selected with Locate Buds. The bundled
+* OpenDGUS_Device is released independently. From the repository root run
+  `python tools/build_device.py` with Tk, pyserial and PyInstaller. The version comes from
+  `pyproject.toml`. From an editable checkout, run `python -m opendgus_device`.
+  Windows setup offers Device as an optional component. It gets a Start menu shortcut and can
+  also be launched from Run. Standalone packages can be selected with Locate Device. The bundled
   installation remembers its own path override separately from previous standalone selections.
-* Output in `app/release/`: Windows `OpenDGUS-Setup-<ver>-x64.exe` (NSIS) and `OpenDGUS-<ver>-portable-x64.exe`,
+* Output in `app/release/`: Windows `OpenDGUS_Host-Setup-<ver>-x64.exe` (NSIS) and `OpenDGUS_Host-<ver>-portable-x64.exe`,
   macOS `.dmg`, Linux `.AppImage`. Builds are unsigned.
 * Icons: `packaging/icons/make_icons.py` renders `icon.png`/`icon.ico` from the brand mark.
-* `.github/workflows/release.yml` builds all three platforms on a `v*` tag and attaches the installers to a GitHub
-  release.
-* Check a packaged build without Python: `release/win-unpacked/OpenDGUS.exe --smoke-screenshot out.png --project DIR`
+* The root `build-release.ps1` assembles both runnable directories and `release/packages/`.
+  Standalone Device builds write to `packaging/dist/OpenDGUS_Device/` and `packaging/dist/device-packages/`.
+* Check a packaged build without Python: `release/win-unpacked/OpenDGUS_Host.exe --smoke-screenshot out.png --project DIR`
   (add `--smoke-dialog mcp` to capture the "Connect an AI app (MCP)" dialog).
 
 ## How the backend is found

@@ -2,6 +2,8 @@
 // or start a new project from a ready-made sample.
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { diagnostic } from "../lib/diagnostics";
+import { catalogText } from "../lib/catalogLocale";
 import { bridge } from "../lib/api";
 import type { BoardProfile } from "../lib/types";
 import { useStore } from "../store";
@@ -48,7 +50,7 @@ function BoardSelect({ boards, value, onChange }: { boards: BoardInfo[]; value: 
       {!value && <option value="">{t("controller.chooseBoard")}</option>}
       {LANGS.map((l) => (
         <optgroup key={l} label={t(`controller.lang_${l}`)}>
-          {boards.filter((b) => b.language === l).map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}
+          {boards.filter((b) => b.language === l).map((b) => <option key={b.id} value={b.id}>{b.custom ? b.title : catalogText(t, b.title)}</option>)}
         </optgroup>
       ))}
     </select>
@@ -76,7 +78,7 @@ function CodeTab() {
   const [draft, setDraft] = useState<BoardProfile | null>(null);
   const customBoards: BoardInfo[] = (project.board_profiles ?? []).map((p) => ({
     id: p.id, title: p.title, language: p.lang, network: p.wifi, max_baud: p.max_baud,
-    wiring: p.wiring.map(([d, pin]) => `display ${d} -> ${pin}`), profile: p, custom: true,
+    wiring: p.wiring.map(([d, pin]) => `${t("controller.displayPin", { pin: d })} → ${pin}`), profile: p, custom: true,
   }));
   const allBoards = [...boards.filter((b) => !b.custom), ...customBoards];
   const info = allBoards.find((b) => b.id === board);
@@ -90,7 +92,7 @@ function CodeTab() {
     const base = info.title.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "board";
     let id = `custom_${base}`, i = 2;
     while (allBoards.some((b) => b.id === id)) id = `custom_${base}_${i++}`;
-    const profile = { ...structuredClone(info.profile), id, title: `${info.title} custom` };
+    const profile = { ...structuredClone(info.profile), id, title: t("controller.customTitle", { title: info.custom ? info.title : catalogText(t, info.title) }) };
     st().commit({ ...st().project!, board_profiles: [...(st().project!.board_profiles ?? []), profile] });
     setBoard(id);
     setDraft(profile);
@@ -126,14 +128,14 @@ function CodeTab() {
       const r = await st().applyTool<GenResult>("generate_controller_project", { board, mqtt: info?.network ? mqtt : false });
       setGen(r);
       await loadFile();
-    } catch (e) { setErr(errText(e)); } finally { setBusy(null); }
+    } catch (e) { setErr(diagnostic(t, errText(e))); } finally { setBusy(null); }
   };
   const build = async () => {
     setBusy("build"); setErr(null); setOut(null);
     try {
       await st().requireSavedProject();
       setOut(await api.tool<BuildOut>("compile_controller", { board }));
-    } catch (e) { setErr(errText(e)); } finally { setBusy(null); }
+    } catch (e) { setErr(diagnostic(t, errText(e))); } finally { setBusy(null); }
   };
   const flash = async () => {
     if (!port) return;
@@ -141,7 +143,7 @@ function CodeTab() {
     try {
       await st().requireSavedProject();
       setOut(await api.tool<BuildOut>("flash_controller", { board, port, confirm: true }));
-    } catch (e) { setErr(errText(e)); } finally { setBusy(null); }
+    } catch (e) { setErr(diagnostic(t, errText(e))); } finally { setBusy(null); }
   };
   const folder = file ? `${useStore.getState().folder}/controller/${board}` : null;
   const needsCli = info?.language === "arduino" && tc !== null && !tc.arduino_cli;
@@ -166,7 +168,7 @@ function CodeTab() {
         <div className="ctl-info">
           <div>
             <h4 className="group-title">{t("controller.wiring")}</h4>
-            <ul className="ctl-wiring">{info.wiring.map((w) => <li key={w}>{w}</li>)}</ul>
+            <ul className="ctl-wiring">{info.wiring.map((w) => <li key={w}>{info.custom ? w : catalogText(t, w)}</li>)}</ul>
           </div>
           {project.display.baud > info.max_baud && (
             <div className="alert warn small">
@@ -184,8 +186,8 @@ function CodeTab() {
         <div className="ctl-field"><span>{t("controller.profileName")}</span><input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></div>
         {draft.lang === "arduino" && <>
           <div className="ctl-field"><span>FQBN</span><input value={draft.fqbn} onChange={(e) => setDraft({ ...draft, fqbn: e.target.value })} /></div>
-          <div className="ctl-field"><span>Core</span><input value={draft.core} onChange={(e) => setDraft({ ...draft, core: e.target.value })} /></div>
-          <div className="ctl-field"><span>Core URL</span><input value={draft.core_url} onChange={(e) => setDraft({ ...draft, core_url: e.target.value })} /></div>
+          <div className="ctl-field"><span>{t("controller.core")}</span><input value={draft.core} onChange={(e) => setDraft({ ...draft, core: e.target.value })} /></div>
+          <div className="ctl-field"><span>{t("controller.coreUrl")}</span><input value={draft.core_url} onChange={(e) => setDraft({ ...draft, core_url: e.target.value })} /></div>
         </>}
         <div className="ctl-field"><span>{t("controller.serialPort")}</span><input value={draft.port_expr} onChange={(e) => setDraft({ ...draft, port_expr: e.target.value })} /></div>
         <div className="ctl-field"><span>{t("controller.maxBaud")}</span><input type="number" min={9600} max={921600} value={draft.max_baud} onChange={(e) => setDraft({ ...draft, max_baud: Number(e.target.value) })} /></div>
@@ -249,7 +251,7 @@ function CodeTab() {
         <div className={`alert ${out.ok ? "ok" : "error"} small`}>
           <b>{out.ok ? (out.uploaded ? t("controller.uploaded") : t("controller.compiled")) : t("controller.failed")}</b>
           {out.size?.map((s) => <span key={s}>{s}</span>)}
-          {out.note && <span>{out.note}</span>}
+          {out.note && <span>{catalogText(t, out.note)}</span>}
           {!out.ok && (out.errors?.length ? out.errors : [out.output ?? ""]).map((e, i) => <span key={i} className="mono">{e}</span>)}
         </div>
       )}
@@ -258,7 +260,7 @@ function CodeTab() {
 }
 
 function SamplesTab({ onDone }: { onDone: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const api = useStore((s) => s.api)!;
   const project = useStore((s) => s.project)!;
   const boards = useBoards();
@@ -277,11 +279,11 @@ function SamplesTab({ onDone }: { onDone: () => void }) {
       const st = useStore.getState();
       await st.requireSavedProject();
       const d = useStore.getState().project!.display;
-      await api.tool("create_controller_sample", { sample: s.id, board, folder, width: d.width, height: d.height });
+      await api.tool("create_controller_sample", { sample: s.id, board, folder, width: d.width, height: d.height, language: i18n.resolvedLanguage });
       await st.openProject(folder);
       onDone();
       useStore.getState().setDialog("controller");   // reopens on the new project (keyed by folder)
-    } catch (e) { setErr(errText(e)); } finally { setBusy(null); }
+    } catch (e) { setErr(diagnostic(t, errText(e))); } finally { setBusy(null); }
   };
 
   return (
@@ -296,8 +298,8 @@ function SamplesTab({ onDone }: { onDone: () => void }) {
           const blocked = s.wifi && !info?.network;
           return (
             <div key={s.id} className={`sample-card ${blocked ? "off" : ""}`}>
-              <div className="sample-title">{s.title}{s.wifi && <span className="chip tiny">MQTT</span>}</div>
-              <p className="muted small">{s.description}</p>
+              <div className="sample-title">{catalogText(t, s.title)}{s.wifi && <span className="chip tiny">MQTT</span>}</div>
+              <p className="muted small">{catalogText(t, s.description)}</p>
               <button className="btn sm" disabled={blocked || busy !== null} title={blocked ? t("controller.needsNetwork") : ""} onClick={() => void create(s)}>
                 {busy === s.id ? <span className="spinner sm" /> : <Icon name="plus" size={14} />} {t("controller.createSample")}
               </button>

@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..model import Control
+from ..render.fonts import fit_text_size
 from .base import Props, Record, Widget, touch_area, widget
 
 
@@ -83,6 +84,8 @@ class Button(Widget):
             if pressed:
                 r.rect(img, box, col, radius=radius, opacity=0.2)
         fs = p.font_size or max(12, min(c.h // 2, 36))
+        if not p.font_size and p.label:
+            fs = fit_text_size(p.label, c.w - 6, fs, None, "semibold", bool(p.icon))
         if p.icon and p.label:
             isz = fs + 6
             tw = ImageDraw.Draw(img).textlength(p.label, font=ctx.font(fs, "semibold"))
@@ -173,11 +176,17 @@ class Toggle(Widget):
             kx = sx + sw - 4 - k if on else sx + 4
             r.ellipse(img, (kx, sy + 4, kx + k, sy + 4 + k), p.on_color if on else "muted")
             fs = max(9, min(h // 6, w // 8))
-            r.text(img, (pad, h - pad - fs * 2 - 6, w - 2 * pad, fs + 6), p.label, None, fs, "bold", fg)
-            r.text(img, (pad, h - pad - fs + 2, w - 2 * pad, fs), p.sublabel, None, max(11, fs * 2 // 3),
-                   "regular", sub)
-            r.text(img, (pad, h - pad - fs + 2, w - 2 * pad, fs), p.on_text if on else p.off_text, None,
-                   max(11, fs * 2 // 3), "semibold", sub, "right")
+            width = w - 2 * pad
+            label_size = fit_text_size(p.label, width, fs, None, "bold")
+            r.text(img, (pad, h - pad - fs * 2 - 6, width, fs + 6), p.label, None, label_size, "bold", fg)
+            # The subtitle and status share a row. Use one size for both states.
+            sub_size = max(11, fs * 2 // 3)
+            for status in (p.on_text, p.off_text):
+                line = f"{p.sublabel}  {status}" if p.sublabel else status
+                sub_size = fit_text_size(line, width, sub_size, None, "semibold")
+            box = (pad, h - pad - fs + 2, width, fs)
+            r.text(img, box, p.sublabel, None, sub_size, "regular", sub)
+            r.text(img, box, p.on_text if on else p.off_text, None, sub_size, "semibold", sub, "right")
         else:
             rad = h // 2
             r.rect(img, (0, 0, w - 1, h - 1), p.on_color if on else p.off_color, radius=rad)
@@ -187,6 +196,7 @@ class Toggle(Widget):
             if p.style == "pill":
                 fs = max(11, h * 2 // 5)
                 txt = p.on_text if on else p.off_text
+                fs = fit_text_size(txt, w - k - 20, fs, None, "semibold")
                 r.text(img, (8 if on else k + 12, 0, w - k - 20, h), txt, None, fs, "semibold",
                        "#18181B" if on else "text", "left", "middle")
         return img.convert("RGB")
@@ -373,8 +383,9 @@ class Indicator(Widget):
             r.rect(img, (0, 0, w - 1, h - 1), s.color, radius=h // 2, opacity=0.22)
             d = h // 3
             r.ellipse(img, (h // 3, (h - d) // 2, h // 3 + d, (h + d) // 2), s.color)
-            r.text(img, (h // 3 + d + 8, 0, w - h, h), s.label, None, max(10, h * 2 // 5), "semibold", s.color,
-                   "left", "middle")
+            x = h // 3 + d + 8
+            fs = fit_text_size(s.label, w - x - 4, max(10, h * 2 // 5), None, "semibold")
+            r.text(img, (x, 0, w - x, h), s.label, None, fs, "semibold", s.color, "left", "middle")
         elif p.style == "dot":
             d = min(w, h)
             r.ellipse(img, ((w - d) // 2, (h - d) // 2, (w + d) // 2, (h + d) // 2), s.color)

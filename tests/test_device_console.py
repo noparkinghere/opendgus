@@ -9,22 +9,52 @@ import pytest
 from opendgus.data.controllers.python.opendgus import frame, words
 from opendgus.emulator import desktop
 from opendgus.emulator.stm32 import STM32
-from opendgus_buds.export import export_c
+from opendgus_device.export import export_c
 
 
-def test_buds_discovery_is_optional_and_persistent(tmp_path, monkeypatch):
-    name = "OpenDGUS_Buds.exe" if sys.platform == "win32" else "OpenDGUS_Buds"
-    path = tmp_path / "OpenDGUS_Buds" / name
-    config = tmp_path / "buds-path.txt"
-    monkeypatch.setenv("OPENDGUS_APP_DIR", str(tmp_path / "OpenDGUS"))
-    monkeypatch.setenv("OPENDGUS_BUDS_CONFIG", str(config))
+@pytest.mark.parametrize("locale", ["ru", "ru-RU", "Russian_Russia"])
+def test_device_russian_locale(tmp_path, monkeypatch, locale):
+    pytest.importorskip("tkinter")
+    from opendgus_device import console
+
+    monkeypatch.setattr(console, "PREFERENCE", tmp_path / "OpenDGUS_Device" / "language.txt")
+    monkeypatch.setenv("OPENDGUS_DEVICE_LANG", locale)
+    assert console.preferred_language() == "ru"
+    assert console.translations()["connect"] == "Подключить"
+    assert console.translations()["clear"] == "Очистить"
+
+
+def test_device_keeps_language_until_user_changes_it(tmp_path, monkeypatch):
+    pytest.importorskip("tkinter")
+    from opendgus_device import console
+
+    old = tmp_path / "OpenDGUS_Buds" / "language.txt"
+    new = tmp_path / "OpenDGUS_Device" / "language.txt"
+    monkeypatch.setattr(console, "PREFERENCE", new)
+    monkeypatch.setenv("OPENDGUS_DEVICE_LANG", "en")
+    assert console.preferred_language() == "en"
+    old.parent.mkdir()
+    old.write_text("ro", encoding="utf8")
+    assert console.preferred_language() == "ro"
+    new.parent.mkdir()
+    new.write_text("zh-CN", encoding="utf8")
+    assert console.preferred_language() == "zh-CN"
+    assert old.read_text(encoding="utf8") == "ro"
+
+
+def test_device_discovery_is_optional_and_persistent(tmp_path, monkeypatch):
+    name = "OpenDGUS_Device.exe" if sys.platform == "win32" else "OpenDGUS_Device"
+    path = tmp_path / "OpenDGUS_Device" / name
+    config = tmp_path / "device-path.txt"
+    monkeypatch.setenv("OPENDGUS_APP_DIR", str(tmp_path / "OpenDGUS_Host"))
+    monkeypatch.setenv("OPENDGUS_DEVICE_CONFIG", str(config))
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     with pytest.raises(FileNotFoundError):
         desktop.launch_command()
     path.parent.mkdir()
     path.touch()
     assert desktop.launch_command() == [str(path)]
-    bundled = tmp_path / "OpenDGUS" / "OpenDGUS_Buds" / name
+    bundled = tmp_path / "OpenDGUS_Host" / "OpenDGUS_Device" / name
     bundled.parent.mkdir(parents=True)
     bundled.touch()
     assert desktop.launch_command() == [str(bundled)]

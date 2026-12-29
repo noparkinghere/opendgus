@@ -45,7 +45,7 @@ def remove(project: Project) -> Project:
 
 def apply(project: Project, folder: Path, source: str, timeout_s: Optional[int] = None,
           frame_ms: Optional[int] = None, wake_page: Optional[int] = None, brightness: Optional[int] = None,
-          max_frames: int = MAX_FRAMES) -> Project:
+          max_frames: int = MAX_FRAMES, language: str = "en") -> Project:
     """(Re)build the screensaver from an image or animated GIF (path relative to the project folder or absolute;
     files outside the folder are copied to assets/)."""
     folder = Path(folder)
@@ -77,10 +77,11 @@ def apply(project: Project, folder: Path, source: str, timeout_s: Optional[int] 
     if len(ids) > 1:
         controls.insert(0, Control(type="raw:image_animation", x=0, y=0, w=W, h=H,
                                    props={"pic_begin": ids[0], "pic_end": ids[-1], "frame_time": max(1, round(ms / 8))}))
-    project.pages.append(Page(id=ids[0], name=NAME, background=Background(color=None, image=rels[0]),
+    name, frame = ("Заставка", "кадр") if language == "ru" else (NAME, "frame")
+    project.pages.append(Page(id=ids[0], name=name, background=Background(color=None, image=rels[0]),
                               controls=controls))
     for i, (pid, rel) in enumerate(zip(ids[1:], rels[1:]), start=2):
-        project.pages.append(Page(id=pid, name=f"{NAME} frame {i}", background=Background(color=None, image=rel)))
+        project.pages.append(Page(id=pid, name=f"{name} {frame} {i}", background=Background(color=None, image=rel)))
     try:
         rel_src = full.resolve().relative_to(folder.resolve()).as_posix()
     except ValueError:                                   # keep the project self-contained

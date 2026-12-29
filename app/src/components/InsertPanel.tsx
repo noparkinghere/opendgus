@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { bridge } from "../lib/api";
+import { localizeControl } from "../lib/catalogLocale";
 import { insertPreset, nextId, uniqueVarName, updatePage } from "../lib/project";
 import type { Control, Element, Project } from "../lib/types";
 import { useStore } from "../store";
@@ -10,7 +11,7 @@ const ELEMENTS: { type: string; w: number; h: number; extra: Record<string, unkn
   { type: "rect", w: 240, h: 140, extra: { fill: "surface" } },
   { type: "ellipse", w: 120, h: 120, extra: { fill: "primary" } },
   { type: "line", w: 200, h: 0, extra: { color: "muted", width: 2 } },
-  { type: "text", w: 280, h: 48, extra: { text: "Text", size: 28, color: "text", valign: "middle" } },
+  { type: "text", w: 280, h: 48, extra: { size: 28, color: "text", valign: "middle" } },
   { type: "icon", w: 64, h: 64, extra: { name: "star", color: "primary" } },
   { type: "image", w: 200, h: 150, extra: { fit: "contain" } },
 ];
@@ -20,18 +21,13 @@ const WIDGET_SIZE: Record<string, [number, number]> = {
   live_text: [280, 48], clock: [180, 48], qr: [180, 180], choice: [300, 56], curve: [320, 160],
 };
 
-const WIDGET_PROPS: Record<string, Record<string, unknown>> = {
-  button: { label: "Button" },
-  toggle: { label: "Toggle", icon: "bulb" },
-};
-
 const clampPos = (p: Project, x: number, y: number, w: number, h: number) => ({
   x: Math.round(Math.max(0, Math.min(p.display.width - w, x - w / 2)) / 8) * 8,
   y: Math.round(Math.max(0, Math.min(p.display.height - h, y - h / 2)) / 8) * 8,
 });
 
 export function InsertPanel() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const catalog = useStore((s) => s.catalog)!;
   const presets = useStore((s) => s.project?.presets ?? []);
   const [q, setQ] = useState("");
@@ -49,8 +45,9 @@ export function InsertPanel() {
 
   const addElement = async (def: (typeof ELEMENTS)[number]) => {
     let extra = def.extra;
+    if (def.type === "text") extra = { ...extra, text: t("insert.el.text") };
     if (def.type === "image") {
-      const file = await bridge.openImage(t("insert.chooseImage"));
+      const file = await bridge.openImage(t("insert.chooseImage"), t("common.images"));
       if (!file) return;
       const src = await bridge.importAsset(st().folder!, file);
       extra = { ...extra, src };
@@ -78,7 +75,19 @@ export function InsertPanel() {
         project = { ...p, variables: [...p.variables, { name: v, type: text ? "text" : "int16", vp: null,
           init: text ? "" : 0, length: text ? 64 : 16, decimals: 0, doc: "" }] };
       }
-      const ctl: Control = { id, type, x, y, w, h, var: v, props: { ...(WIDGET_PROPS[type] ?? {}) }, visible: true };
+      const props: Record<string, unknown> = {};
+      if (type === "button" || type === "toggle") props.label = t(`widgets.${type}.title`);
+      if (type === "toggle") {
+        props.icon = "bulb";
+        props.on_text = t("fields.on");
+        props.off_text = t("fields.off");
+      }
+      if (type === "indicator") {
+        props.states = [{ label: t("fields.off"), color: "muted" }, { label: t("fields.on"), color: "success" }];
+      }
+      if (type === "choice") props.options = [1, 2].map(n => `${t("fields.option")} ${n}`);
+      if (type === "live_text" && i18n.resolvedLanguage === "ru") props.encode_mode = 5;
+      const ctl: Control = { id, type, x, y, w, h, var: v, props, visible: true };
       return [updatePage(project, st().pageId, (pg) => ({ ...pg, controls: [...pg.controls, ctl] })), id];
     });
   };
@@ -90,16 +99,23 @@ export function InsertPanel() {
     const g: Record<string, typeof catalog.widgets> = {};
     for (const w of catalog.widgets) {
       const title = t(`widgets.${w.type}.title`, { defaultValue: w.title });
-      if (match(w.type, w.title, title, w.description, w.category)) (g[w.category] ||= []).push(w);
+      const desc = t(`widgets.${w.type}.desc`, { defaultValue: w.description });
+      const category = t(`insert.cat.${w.category}`, { defaultValue: w.category });
+      if (match(w.type, w.title, title, w.description, desc, w.category, category)) (g[w.category] ||= []).push(w);
     }
     return g;
   }, [catalog.widgets, ql, t]);
 
   const dgusGroups = useMemo(() => {
     const g: Record<string, typeof catalog.dgus_controls> = {};
-    for (const d of catalog.dgus_controls) if (match(d.type, d.title, d.description, d.category)) (g[d.category] ||= []).push(d);
+    for (const d of catalog.dgus_controls) {
+      const item = localizeControl(t, d);
+      if (match(d.type, d.title, d.description, d.category, item.title, item.description, item.category, item.kind)) {
+        (g[item.category] ||= []).push(item);
+      }
+    }
     return g;
-  }, [catalog.dgus_controls, ql]);
+  }, [catalog.dgus_controls, ql, t]);
 
   return (
     <div className="insert-panel">

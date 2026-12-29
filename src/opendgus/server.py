@@ -143,6 +143,8 @@ def create_app(token: str = TOKEN) -> FastAPI:
     @app.get("/api/preview/{page}.png")
     def preview(page: int, scale: float = 1.0, pressed: str = ""):
         p = T.SESSION.load()
+        if not any(pg.id == page for pg in p.pages):
+            raise HTTPException(404, f"no page {page}")
         img, issues = render_preview(p, T.SESSION.folder, page, tuple(x for x in pressed.split(",") if x))
         if scale != 1.0:
             img = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))))
@@ -209,11 +211,13 @@ def create_app(token: str = TOKEN) -> FastAPI:
         return _png_response(img)
 
     @app.get("/api/template/{name}.png")
-    def template_png(name: str, width: int = 1024, height: int = 600, page: int = 0, scale: float = 0.3):
+    def template_png(name: str, width: int = 1024, height: int = 600, page: int = 0, scale: float = 0.3,
+                     language: str = "en"):
         from .templates import TEMPLATES
         if name not in TEMPLATES:
             raise HTTPException(404, f"unknown template {name}")
-        proj = TEMPLATES[name].build(width, height)
+        from .templates._localize import localize_design
+        proj = localize_design(TEMPLATES[name].build(width, height), language, name)
         pid = page if any(p.id == page for p in proj.pages) else proj.pages[0].id
         img, _ = render_preview(proj, None, pid)
         return _png_response(img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale)))))

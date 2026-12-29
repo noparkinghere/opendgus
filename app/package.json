@@ -1,9 +1,9 @@
 {
   "name": "opendgus-editor",
-  "productName": "OpenDGUS",
-  "version": "0.6.7",
+  "productName": "OpenDGUS_Host",
+  "version": "0.6.11",
   "private": true,
-  "description": "OpenDGUS desktop editor for DWIN T5L (DGUS II) touch displays",
+  "description": "OpenDGUS_Host desktop editor for DWIN T5L (DGUS II) touch displays",
   "license": "GPL-3.0-only",
   "author": "OpenDGUS contributors",
   "main": "dist-electron/main.js",
@@ -18,7 +18,7 @@
     "smoke": "node scripts/smoke.mjs",
     "dist": "npm run dist:backend && npm run dist:app",
     "dist:backend": "node scripts/dist-backend.mjs",
-    "dist:app": "node scripts/dist-buds.mjs && npm run build && electron-builder --publish never"
+    "dist:app": "node scripts/dist-device.mjs && npm run build && electron-builder --publish never"
   },
   "dependencies": {
     "i18next": "26.4.2",
@@ -42,7 +42,7 @@
   },
   "build": {
     "appId": "org.opendgus.app",
-    "productName": "OpenDGUS",
+    "productName": "OpenDGUS_Host",
     "copyright": "Copyright (C) OpenDGUS contributors. GPL-3.0.",
     "directories": {
       "output": "release",
@@ -64,7 +64,7 @@
     ],
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
     "win": {
-      "electronLanguages": ["en-US", "ro", "zh-CN"],
+      "electronLanguages": ["en-US", "ro", "ru", "zh-CN"],
       "target": [
         {
           "target": "nsis",
@@ -86,24 +86,24 @@
         }
       ],
       "icon": "../packaging/icons/icon.ico",
-      "legalTrademarks": "OpenDGUS"
+      "legalTrademarks": "OpenDGUS_Host"
     },
     "nsis": {
       "include": "../packaging/installer.nsh",
-      "installerLanguages": ["en_US", "zh_CN"],
+      "installerLanguages": ["en_US", "zh_CN", "ru_RU"],
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "differentialPackage": false,
       "license": "../LICENSE",
       "artifactName": "${productName}-Setup-${version}-${arch}.${ext}",
-      "shortcutName": "OpenDGUS",
+      "shortcutName": "OpenDGUS_Host",
       "deleteAppDataOnUninstall": false
     },
     "nsisWeb": {
       "appPackageUrl": "opendgus-offline:",
       "include": "../packaging/offline-installer.nsh",
-      "installerLanguages": ["en_US", "zh_CN"],
+      "installerLanguages": ["en_US", "zh_CN", "ru_RU"],
       "artifactName": "${productName}-Fast-Setup-${version}-${arch}.${ext}"
     },
     "portable": {
